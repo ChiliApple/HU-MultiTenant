@@ -7,6 +7,7 @@
   - Übersicht und Tags & Gruppen lesen einen oder mehrere angehakte Tenants.
   - Aufnehmen, Ausscheiden und Hash-Archiv arbeiten mit genau einem angehakten Tenant. Sind keiner oder mehrere angehakt, zeigen sie statt des Inhalts einen Hinweis. Die App nimmt nie einfach den ersten von mehreren.
   - Ändert man die Haken, werden alle Reiter neu aufgebaut, damit keine Markierung aus einem anderen Tenant stehen bleibt.
+- **Kein Speichern im falschen Tenant:** Wechselt man den Tenant, während "Hashes abholen" oder das Laden in Aufnehmen noch läuft, landen die Ergebnisse jetzt sicher beim Tenant, für den sie geholt wurden. Das automatische Neuladen nach "Rechte erteilen" läuft nur, wenn noch derselbe Tenant angehakt ist.
 
 ### 👪 Pakete für Eltern
 - **Ordner je Gerät zum Versenden:** Je Gerät ein Ordner `Nachname_Vorname_Seriennummer`, sortiert wie die Schulliste. Darin:

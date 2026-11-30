@@ -776,7 +776,7 @@ function Start-APAufLaden([switch]$Neu, [string]$Tenant) {
         # Tag aendern wartete auf Tags/Gruppen dieses Tenants
         if ($script:APTagWartet -and $script:APTagWartet.Tenant -eq $t) { $w = $script:APTagWartet; $script:APTagWartet = $null; if ($script:APAufInfo.ContainsKey($t)) { Show-APTagDialog $w.Tenant $w.Rows } }
     }
-    if ($ok) { $script:APAufJobTenant = $t } else { Set-APDot $script:Controls['apDotAuf'] $false }
+    if ($ok) { $script:APAufJobTenant = $t } else { Set-APDot $script:Controls['apDotAuf'] $false; if ($script:APTagWartet -and $script:APTagWartet.Tenant -eq $t) { $script:APTagWartet = $null } }
 }
 # Tag-Liste in Aufnehmen fuer den aktuell angehakten Tenant (nach Laden und nach jedem Wechsel der Haken)
 function Update-APAufTagListe {
@@ -1945,16 +1945,19 @@ function Initialize-HUAddonAutopilot {
     $cmZiel = New-Object System.Windows.Controls.ContextMenu
     $miZiel = New-Object System.Windows.Controls.MenuItem
     $miZiel.Header = 'Standard verwenden (App-Datenordner)'
+    $miZiel.ToolTip = 'Pakete dieses Tenants wieder im App-Datenordner ablegen (nur fuer diesen Windows-Benutzer)'
     $miZiel.Add_Click({ Reset-APPaketZiel })
     [void]$cmZiel.Items.Add($miZiel)
     $c.apBtnAusPaketZiel.ContextMenu = $cmZiel
     $cmPaket = New-Object System.Windows.Controls.ContextMenu
     $miVorl = New-Object System.Windows.Controls.MenuItem
     $miVorl.Header = 'Mailvorlage bearbeiten ...'
+    $miVorl.ToolTip = 'Mailtext fuer die Eltern dieses Tenants im Editor oeffnen (Platzhalter wie {Seriennummer} setzt die App ein)'
     $miVorl.Add_Click({ Edit-APMailVorlage })
     [void]$cmPaket.Items.Add($miVorl)
     $miVorlStd = New-Object System.Windows.Controls.MenuItem
     $miVorlStd.Header = 'Mailvorlage auf Standard zuruecksetzen ...'
+    $miVorlStd.ToolTip = 'Eigenen Mailtext dieses Tenants durch den Standardtext ersetzen (mit Rueckfrage)'
     $miVorlStd.Add_Click({ Reset-APMailVorlage })
     [void]$cmPaket.Items.Add($miVorlStd)
     $c.apBtnAusPaket.ContextMenu = $cmPaket
