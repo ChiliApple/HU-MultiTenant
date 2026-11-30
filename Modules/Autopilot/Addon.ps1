@@ -42,6 +42,8 @@ $script:APAusWecker = $false
 $script:APAusStatusTenant = ''
 $script:APAusIntuneTenant = ''
 $script:APUebergabeDateien = @()
+$script:APAufRechteTenant = ''   # Tenant, fuer den nach 'Rechte erteilen' neu geladen wird
+$script:APAusRechteTenant = ''
 $script:APPaketJob = $null       # laufendes Erstellen der Eltern-Pakete (Tenant, Vorgangs-Ids)
 $script:APPaketOrdner = @{}      # Tenant -> zuletzt erstellter Paketordner (Knopf 'Pakete-Ordner')
 # Zeitfilter der Uebersicht ("nur letzte"): Stunden 0 = heute (ab Mitternacht). Ein weiterer Zeitraum ist eine Zeile hier.
@@ -113,6 +115,7 @@ function Save-APTenants {
     Set-HUStateValue 'apTenants' @(Get-APTenants); try { Save-HUUIState } catch { }
     Update-APGrid
     Update-APEinHinweis
+    Update-APAufTagListe
     Update-APArchivGrid; Update-APAufRechteBanner; Update-APAufTag; Update-APAufGrid; Update-APAusRechteBanner; Update-APAusGrid
 }
 
@@ -444,7 +447,6 @@ function Select-APArchivDateien {
 function Start-APArchivAbholen {
     $t = Get-APArchivTenant
     if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
-    $script:APArchivJobTenant = $t
     Set-APDot $script:Controls['apDotArchiv'] $true
     Write-APLog "Hole Ergebnisse der Wartung $($script:APHashPaketName): $(Get-APTenantName $t) ..." '#4FC3F7'
     $ok = Start-HUJob -Name 'AP-Archiv' -Output $script:Controls['apLog'] -Vars @{ APCore = $script:APCore; APTenant = $t } -Code {
@@ -465,7 +467,8 @@ function Start-APArchivAbholen {
         Write-APLog "Hash-Archiv $(Get-APTenantName $t): $($m.Neu) neu aus der Wartung, $($m.Bekannt) schon vorhanden" '#81C784'
         Update-APArchivGrid
     }
-    if (-not $ok) { Set-APDot $script:Controls['apDotArchiv'] $false }
+    # erst nach erfolgreichem Start: ein abgelehnter zweiter Start darf den Tenant des laufenden Auftrags nicht ueberschreiben
+    if ($ok) { $script:APArchivJobTenant = $t } else { Set-APDot $script:Controls['apDotArchiv'] $false }
 }
 
 # Bestaetigung mit eingetipptem Tenant-Namen (bei mehr als 5 Geraeten zusaetzlich die Anzahl)
@@ -727,12 +730,12 @@ function Grant-APAufRechte {
     if (-not $f.Count) { return }
     try { [void](Show-HUTenantSetupDialog -TenantKey $t -Preselect $f) } catch { Show-HUMessage "$($_.Exception.Message)" -Icon Warning; return }
     Write-APLog 'Rechte erteilt - sie stehen nach etwa 1 Minute im Token. Lade in 90 Sekunden neu ...' '#AAAAAA'
-    Invoke-HUDelayed 90 { Start-APAufLaden -Neu }
+    $script:APAufRechteTenant = $t
+    Invoke-HUDelayed 90 { if ((Get-APEinTenant) -eq $script:APAufRechteTenant) { Start-APAufLaden -Neu -Tenant $script:APAufRechteTenant } else { Write-APLog "Rechte fuer $(Get-APTenantName $script:APAufRechteTenant): kein automatisches Neuladen, oben ist ein anderer Tenant angehakt - dort 'Laden' klicken" '#AAAAAA' } }
 }
 function Start-APAufLaden([switch]$Neu, [string]$Tenant) {
     $t = if ($Tenant) { $Tenant } else { Get-APAufTenant }
     if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
-    $script:APAufJobTenant = $t
     Set-APDot $script:Controls['apDotAuf'] $true
     Write-APLog "Lade Tags, Gruppen und Profile: $(Get-APTenantName $t) ..." '#4FC3F7'
     $ok = Start-HUJob -Name 'AP-AufLaden' -Output $script:Controls['apLog'] -Vars @{ APCore = $script:APCore; APTenant = $t; APNeu = [bool]$Neu } -Code {
@@ -742,9 +745,10 @@ function Start-APAufLaden([switch]$Neu, [string]$Tenant) {
     } -OnDone {
         param($res, $errs)
         Set-APDot $script:Controls['apDotAuf'] $false
-        $t = $script:APAufJobTenant
         foreach ($r in @($res | Where-Object { $_ -and $_.PSObject.Properties['Art'] -and $_.Art -eq 'Auf' })) { $script:APAufRechte["$($r.Tenant)"] = @($r.Fehlt) }
         $i = @($res | Where-Object { $_ -and $_.PSObject.Properties['APAufInfo'] })
+        # Tenant aus dem Ergebnis (traegt ihn selbst), sonst der beim Start gemerkte
+        $t = if ($i.Count -and "$($i[0].Tenant)") { "$($i[0].Tenant)" } else { $script:APAufJobTenant }
         if ($i.Count) {
             $info = $i[0]
             # eine neu angelegte Gruppe ist evtl. noch nicht in der Liste
@@ -764,9 +768,7 @@ function Start-APAufLaden([switch]$Neu, [string]$Tenant) {
             $script:APAufInfo[$t] = $info
             $h = @{}; foreach ($k in $info.Serien.Keys) { $h[$k] = 1 }
             $script:APSerienCache[$t] = $h; $script:APSerienZeit[$t] = Get-Date
-            $cmb = $script:Controls['apCmbAufTag']
-            $cmb.Items.Clear(); foreach ($x in @($info.Tags)) { [void]$cmb.Items.Add("$($x.Tag)") }
-            $cmb.SelectedIndex = -1
+            Update-APAufTagListe
         }
         Update-APAufRechteBanner
         Update-APAufTag
@@ -774,7 +776,15 @@ function Start-APAufLaden([switch]$Neu, [string]$Tenant) {
         # Tag aendern wartete auf Tags/Gruppen dieses Tenants
         if ($script:APTagWartet -and $script:APTagWartet.Tenant -eq $t) { $w = $script:APTagWartet; $script:APTagWartet = $null; if ($script:APAufInfo.ContainsKey($t)) { Show-APTagDialog $w.Tenant $w.Rows } }
     }
-    if (-not $ok) { Set-APDot $script:Controls['apDotAuf'] $false }
+    if ($ok) { $script:APAufJobTenant = $t } else { Set-APDot $script:Controls['apDotAuf'] $false }
+}
+# Tag-Liste in Aufnehmen fuer den aktuell angehakten Tenant (nach Laden und nach jedem Wechsel der Haken)
+function Update-APAufTagListe {
+    $cmb = $script:Controls['apCmbAufTag']; if (-not $cmb) { return }
+    $t = Get-APEinTenant
+    $cmb.Items.Clear()
+    if ($t -and $script:APAufInfo.ContainsKey($t)) { foreach ($x in @($script:APAufInfo[$t].Tags)) { [void]$cmb.Items.Add("$($x.Tag)") } }
+    $cmb.SelectedIndex = -1
 }
 function New-APAufGruppeUI {
     $c = $script:Controls
@@ -784,7 +794,6 @@ function New-APAufGruppeUI {
     if (@($script:APAufRechte[$t]) -contains 'Group.Create') { Show-HUMessage 'Zum Anlegen fehlt das Recht Group.Create - oben "Rechte erteilen ..." verwenden.' -Icon Info; return }
     $regel = New-APGruppenRegel $tag
     if (-not (Confirm-HU -Warning "Dynamische Sicherheitsgruppe in $(Get-APTenantName $t) anlegen?`n`nName: $name`nRegel: $regel`nVerarbeitung: Ein`n`nDie Gruppe bekommt KEIN Autopilot-Profil - das wird im Portal zugewiesen. Mitglieder erscheinen erst, wenn Entra die Regel verarbeitet hat (kann dauern)." 'Autopilot - Gruppe anlegen')) { return }
-    $script:APAufJobTenant = $t
     Set-APDot $c['apDotAuf'] $true
     $ok = Start-HUJob -Name 'AP-AufGruppe' -Output $c['apLog'] -Vars @{ APCore = $script:APCore; APTenant = $t; APName = $name; APTag = $tag } -Code {
         . $APCore
@@ -795,7 +804,7 @@ function New-APAufGruppeUI {
         $g = @($res | Where-Object { $_ -and $_.PSObject.Properties['APGruppeNeu'] })
         if (-not $g.Count) { return }
         $script:APAufNeueGruppe = $g[0]
-        $t = $script:APAufJobTenant
+        $t = "$($g[0].Tenant)"   # das Ergebnis traegt den Tenant, nicht der zuletzt gestartete Auftrag
         if ($script:APAufInfo.ContainsKey($t)) {
             $script:APAufInfo[$t].Gruppen = @($script:APAufInfo[$t].Gruppen) + [pscustomobject]@{ Id = $g[0].Id; Name = $g[0].Name; Regel = $g[0].Regel; Verarbeitung = 'On'; VonApp = $true; Profile = @() }
         }
@@ -1139,7 +1148,8 @@ function Grant-APAusRechte {
     if (-not $f.Count) { return }
     try { [void](Show-HUTenantSetupDialog -TenantKey $t -Preselect $f) } catch { Show-HUMessage "$($_.Exception.Message)" -Icon Warning; return }
     Write-APLog 'Rechte erteilt - sie stehen nach etwa 1 Minute im Token. Pruefe in 90 Sekunden erneut ...' '#AAAAAA'
-    Invoke-HUDelayed 90 { Start-APAusRechteCheck -Neu }
+    $script:APAusRechteTenant = $t
+    Invoke-HUDelayed 90 { if ((Get-APEinTenant) -eq $script:APAusRechteTenant) { Start-APAusRechteCheck -Neu } else { Write-APLog "Rechte fuer $(Get-APTenantName $script:APAusRechteTenant): keine automatische Pruefung, oben ist ein anderer Tenant angehakt - dort 'Laden' klicken" '#AAAAAA' } }
 }
 function Update-APAusGrid {
     $c = $script:Controls
@@ -1804,7 +1814,7 @@ function Get-APVersionText {
     if (-not $v) { return '' }
     return "v$v"
 }
-# Kopf je Reiter: Checkboxen (mehrere Tenants) oder Dropdown (ein Tenant) - nie beides
+# Reiter fuer genau einen Tenant (Aufnehmen, Ausscheiden, Hash-Archiv) folgen dem einen Haken oben
 function Get-APReiter { $i = $script:Controls['apTabs'].SelectedItem; if ($i) { return "$($i.Header)" } return '' }
 function Test-APEinTenantReiter { return ((Get-APReiter) -in 'Hash-Archiv', 'Aufnehmen', 'Ausscheiden') }
 # Reiterwechsel: der Kopf (Haken, Laden) bleibt gleich, nur der gewaehlte Reiter wird aufgefrischt
