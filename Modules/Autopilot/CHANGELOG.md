@@ -24,12 +24,10 @@
 - **Ordner als Link und Knopf Pakete-Ordner:** Die Ausgabe zeigt den neuen Ordner zum Anklicken. Der Knopf öffnet den neuesten Paketordner des gewählten Tenants, auch nach einem Neustart.
 
 ### 🧩 Aufnehmen
-- **Gruppenprüfung genauer:** Eine Gruppenregel mit `-or` gilt jetzt als sicher, z. B. `(devicePhysicalIds -any (_ -eq "[OrderID]:SN-2025")) -or (extensionAttribute1 -eq "2025")`.
-  - Bisher hieß so eine Regel "zusammengesetzt". Die App bot unnötig "Gruppe anlegen" an, und die Rückfrage beim Import warnte fälschlich, die Geräte bekämen kein Profil.
-  - Als unsicher gilt eine Regel nur noch mit `-and`, `-not` oder `-all`, oder wenn der Tag darin nur über `-ne` oder `-match` vorkommt. Der Tag selbst zählt dabei nicht (ein Tag wie `2025-ALL` ist kein Operator). Steht `-and` in einem anderen Wert in Anführungszeichen, gilt die Regel vorsichtshalber als unsicher.
-  - Die Anzeige heißt jetzt "fängt diesen Tag", weil die Gruppe zusätzlich andere Geräte enthalten kann.
-  - Gibt es zwei passende Gruppen, zählt die mit Autopilot-Profil. "Angelegte Gruppe löschen ..." gibt es nur für die von der App angelegte Gruppe des gewählten Tags mit unveränderter Regel. Ein reiner Ausschluss zählt bei der Wahl nicht als Profil.
-  - Ohne sichere Gruppe sagt die Rückfrage nur, was feststeht: Ohne jeden Treffer gibt es kein Profil, bei unsicheren Treffern ist es offen.
+- **Rückfrage beim Import ehrlicher:** Ohne sichere Gruppe sagt sie nur, was feststeht. Ohne jeden Treffer gibt es kein Profil, bei Gruppen mit nicht eindeutiger Regel (z. B. mit `-or`) ist es offen. Bisher hieß es immer "die Geräte bekommen KEIN Autopilot-Profil".
+- **Zwei sichere Gruppen:** Es zählt die mit Autopilot-Profil, ein reiner Ausschluss zählt dabei nicht als Profil.
+- **Angelegte Gruppe löschen ...** gibt es nur für die von der App angelegte Gruppe des gewählten Tags mit unveränderter Regel.
+- **Anzeige:** "fängt diesen Tag" statt "Regel -eq", "Regel nicht eindeutig - bitte prüfen" statt "zusammengesetzte Regel".
 
 ### 💾 Sicherung
 - **Pakete für Eltern nicht in der App-Sicherung:** Sie enthalten BitLocker-Schlüssel im Klartext. Protokolle, Hash-Archiv und Mailvorlage werden weiter gesichert.
@@ -38,6 +36,7 @@
 - **Recht BitlockerKey.Read.All:** Für den Schlüssel in den Paketen braucht die App-Registrierung dieses Recht (oben "Rechte erteilen ..."). Ohne das Recht entstehen die Pakete wie bisher, nur ohne Schlüssel.
 
 ### 🚧 Grenzen
+- **Gruppen mit `-or`** gelten beim Aufnehmen weiter als nicht eindeutig, auch wenn sie den Tag sicher fangen. Die genauere Prüfung folgt in einer nächsten Version.
 - **Schlüssel nach dem Zurücksetzen:** Nach einem erledigten Wipe gilt der alte Schlüssel nicht mehr. Der Hinweis für die Eltern sagt das.
 - **Signatur:** Outlook fügt sie beim Öffnen des Entwurfs nicht selbst ein ("Einfügen, Signatur"). Geprüft nur im klassischen Outlook.
 - **Eigener Zielordner:** Dort gelten weder die Löschfrage nach 6 Monaten noch die App-Sicherung.

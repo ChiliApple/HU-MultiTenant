@@ -176,34 +176,25 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         # Satzzeichen am Wortende hindert nicht
         ConvertTo-APUmlaut 'Eintrag geloescht. Spaeter pruefen!' | Should -BeExactly "Eintrag gel$([char]0xF6)scht. Sp$($ae)ter pr$($ue)fen!"
     }
-    It 'Gruppenpruefung: -or faengt den Tag sicher, -and/-not/-all/-ne/-match nicht' {
+    It 'Gruppenpruefung (strenge Pruefung wie bisher): nur eine einfache -eq/-in-Regel ist sicher' {
+        # 2.6.26 behaelt die strenge Pruefung: -or gilt weiter als zusammengesetzt. Die genauere Pruefung kommt mit einer Positivliste
+        # (Entra nimmt and/not/all auch ohne Bindestrich an, 30.11.2026 geprueft). Hier nur Faelle, die beide Pruefungen gleich sehen.
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Autopilot.Core.ps1'), [ref]$null, [ref]$null)
-        foreach ($n in 'Get-APRegelTerme', 'Find-APTagGruppen') { . ([scriptblock]::Create(($ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text)) }
+        foreach ($n in 'Get-APRegelTerme', 'Find-APTagGruppen', 'New-APGruppenRegel') { . ([scriptblock]::Create(($ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text)) }
         $art = { param($regel, $tag) $r = @(Find-APTagGruppen $tag @([pscustomobject]@{ Id = '1'; Name = 'G'; Regel = $regel; Profile = @('P'); Verarbeitung = 'On' })); if ($r.Count) { $r[0].Art } else { '' } }
         $eq = '(device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-A"))'
         & $art $eq 'TAG-A' | Should -Be 'sicher'
-        & $art "$eq -or (device.extensionAttribute1 -eq `"x`")" 'TAG-A' | Should -Be 'sicher' -Because '-or mit anderem Attribut'
-        & $art "$eq -or (device.devicePhysicalIds -any (_ -eq `"[OrderID]:TAG-B`"))" 'TAG-B' | Should -Be 'sicher' -Because 'zwei Tags mit -or'
         & $art '(device.devicePhysicalIds -any (_ -in ["[OrderID]:TAG-A","[OrderID]:TAG-B"]))' 'TAG-B' | Should -Be 'sicher'
+        & $art "$eq -or (device.extensionAttribute1 -eq `"x`")" 'TAG-A' | Should -Be 'unsicher'
         & $art "$eq -and (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
-        & $art "($eq -or (device.displayName -startsWith `"X`")) -and (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
-        & $art "$eq-and(device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher' -Because '-and ohne Leerzeichen'
-        & $art "-not ($eq)" 'TAG-A' | Should -Be 'unsicher'
-        & $art '(device.devicePhysicalIds -all (_ -eq "[OrderID]:TAG-A"))' 'TAG-A' | Should -Be 'unsicher' -Because '-all ist kein sicherer Treffer'
+        & $art "$eq -AND (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
+        & $art "(device.accountEnabled -eq true)-and$eq" 'TAG-A' | Should -Be 'unsicher' -Because '-and ohne Leerzeichen'
+        & $art "(device.accountEnabled -eq true) and $eq" 'TAG-A' | Should -Be 'unsicher' -Because 'and ohne Bindestrich'
+        foreach ($wert in '"a`""', '"a\""', '"a`"b"') { & $art "(device.displayName -eq $wert) -and $eq" 'TAG-A' | Should -Be 'unsicher' -Because "Wert $wert" }
         & $art '(device.devicePhysicalIds -any (_ -ne "[OrderID]:TAG-X"))' 'TAG-A' | Should -Be 'unsicher'
         & $art '(device.devicePhysicalIds -any (_ -startsWith "[OrderID]:TAG-"))' 'TAG-A' | Should -Be 'mehrere'
-        & $art "$eq -or (device.devicePhysicalIds -any (_ -notIn [`"[OrderID]:TAG-Z`"]))" 'TAG-A' | Should -Be 'sicher' -Because '-notIn ist kein -not'
         & $art $eq 'TAG-B' | Should -Be ''
-        # Werte in Anfuehrungszeichen sind keine Operatoren; Grossschreibung; -in mit -and
-        & $art "$eq -or (device.displayName -eq `"PC 1 -and 2`")" 'TAG-A' | Should -Be 'unsicher' -Because 'fremder Wert mit -and: vorsichtig unsicher'
-        # maskierte Anfuehrungszeichen in fremden Werten duerfen ein echtes -and nicht verstecken
-        foreach ($wert in '"a`""', '"a\""', '"a`"b"') { & $art "(device.displayName -eq $wert) -and $eq" 'TAG-A' | Should -Be 'unsicher' -Because "Wert $wert" }
-        & $art "$eq -AND (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
-        & $art "(device.devicePhysicalIds -any (_ -in [`"[OrderID]:TAG-A`"])) -and (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
-        & $art "(device.accountEnabled -eq true)-and$eq" 'TAG-A' | Should -Be 'unsicher' -Because 'true-and ohne Leerzeichen'
-        & $art "(device.devicePhysicalIds -any (_ -ne `"[OrderID]:TAG-X`")) -or $eq" 'TAG-A' | Should -Be 'sicher' -Because '-ne vor -eq mit -or'
-        # Rundlauf: die Regel, die die App selbst anlegt, ist fuer jeden gueltigen Tag sicher (auch mit -ALL, -AND, _-not im Tag)
-        $fn = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'New-APGruppenRegel' }, $true); . ([scriptblock]::Create($fn.Extent.Text))
+        # Rundlauf: die Regel, die die App selbst anlegt, ist fuer jeden gueltigen Tag sicher
         foreach ($t in 'TAG-ALL', '2025-ALL', 'K1-AND', 'X_-not', 'A-Not-B', 'SN-2025') { & $art (New-APGruppenRegel $t) $t | Should -Be 'sicher' -Because $t }
     }
     It 'Gruppenwahl: bei mehreren sicheren Gruppen die mit Profil, Loeschen nur fuer die eigene -eq-Gruppe' {

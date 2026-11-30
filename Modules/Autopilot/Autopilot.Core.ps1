@@ -408,21 +408,14 @@ function Get-APRegelTerme([string]$Regel) {
         $op = $(if ($m.Groups[1].Value -match '(?i)^not') { 'ne' } else { 'eq' })
         foreach ($w in [regex]::Matches($m.Groups[2].Value, '(?i)"\[OrderID\]:([^"]*)"')) { $terme += [pscustomobject]@{ Op = $op; Wert = $w.Groups[1].Value } }
     }
-    # Unsicher ist eine Regel nur mit -and, -not oder -all: dann kann ein Geraet mit passendem Tag trotzdem herausfallen.
-    # Reine -or-Verknuepfungen (auch mit anderen Attributen, z. B. "-eq [OrderID]:X -or extensionAttribute1 -eq ...") fangen
-    # jedes Geraet mit dem Tag sicher (30.11.2026: Gruppe mit -or galt bisher als "zusammengesetzt" und loeste "Gruppe anlegen" aus).
-    # Ausgeblendet werden nur Tag-Werte "[OrderID]:<Tag>" (Buchstaben, Ziffern, - und _): ein Tag wie "2025-ALL" ist kein Operator.
-    # Alles andere wird durchsucht, auch fremde Werte in Anfuehrungszeichen - ein Wert mit "-and" macht die Regel unsicher (vorsichtig).
-    # So braucht es keine Paarbildung der Anfuehrungszeichen, maskierte Zeichen in anderen Werten koennen nichts verstecken.
-    # -and/-not/-all zaehlt auch ohne Leerzeichen davor ("true-and(...)"); -notIn, -notContains usw. zaehlen nicht als -not.
-    $ohneTags = "$Regel" -replace '(?i)"\[OrderID\]:[A-Za-z0-9_-]*"', '""'
-    $komplex = [regex]::IsMatch($ohneTags, '(?i)-(and|not|all)(?![A-Za-z])')
+    # eine reine -in-Liste mit genauen Werten gilt wie -eq (nicht zusammengesetzt)
+    $nurListe = ($terme.Count -gt 1 -and "$Regel" -match '(?i)-in\s*\[' -and -not [regex]::IsMatch("$Regel", '(?i)-(eq|ne|startsWith|notStartsWith|contains|notContains|match|notMatch|notIn)\s*"'))
+    $komplex = ($terme.Count -ne 1 -and -not $nurListe) -or ("$Regel" -match '(?i)\s-(and|or|not)\s') -or ([regex]::Matches("$Regel", '(?i)device\.').Count -gt 1)
     # OrderID kommt vor, aber nichts auswertbar -> nicht weglassen, sondern als unsicher zeigen
     $unklar = ("$Regel" -match '(?i)OrderID' -and -not $terme.Count)
     return [pscustomobject]@{ Terme = $terme; Komplex = [bool]$komplex; Unklar = [bool]$unklar }
 }
-# Welche dynamischen Gruppen treffen den Tag? Art: sicher (faengt den Tag: -eq bzw. -in, ohne -and/-not/-all; kann zusaetzlich
-# andere Geraete fangen), unsicher (Regel mit -and/-not/-all oder -ne/-match), mehrere (-startsWith/-contains)
+# Welche dynamischen Gruppen treffen den Tag? Art: sicher (-eq), unsicher (zusammengesetzte Regel), mehrere (-startsWith/-contains)
 function Find-APTagGruppen([string]$Tag, [object[]]$Gruppen) {
     $t = "$Tag".ToUpperInvariant()
     foreach ($g in @($Gruppen)) {
@@ -795,7 +788,7 @@ function Get-APBitLocker([string]$Token, [string]$AadId) {
 }
 # Eltern-Pakete: BitLocker-Schluessel je Entra-Geraet und Vor-/Nachname je bisherigem Benutzer lesen.
 # Das Entra-Geraeteobjekt bleibt nach dem Ausscheiden bestehen (am 30.11.2026 an einem ausgeschiedenen Geraet gesehen).
-# Ob der Schluessel dann noch lesbar ist, ist noch nicht live geprueft (kein Tenant hatte das Recht).
+# Der Schluessel ist danach noch lesbar (30.11.2026 an einem ausgeschiedenen Geraet geprueft).
 # Fehlt das Recht BitlockerKey.Read.All, steht der Fehler je Geraet im Ergebnis - die Pakete entstehen trotzdem.
 # Namen: /users/{upn} (User.Read.All); Konto geloescht oder Recht fehlt -> kein Ergebnis, die Oberflaeche nimmt die Regel aus der UPN.
 # Ins Protokoll kommen nur Anzahlen, nie ein Schluessel, Name oder eine UPN.
