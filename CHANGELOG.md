@@ -2,6 +2,9 @@
 
 ## v2.6.26 (Testversion)
 
+### 🪟 Oberfläche
+- **Hilfetexte brechen um:** Lange Hilfetexte laufen nicht mehr über den ganzen Bildschirm, sondern brechen nach etwa einer halben Bildschirmbreite um. Gilt für alle Fenster und Zusatzmodule.
+
 ### 💻 Modul Autopilot 0.5.7
 - **Pakete für Eltern zum Versenden:** je Gerät ein Ordner `Nachname_Vorname_Seriennummer` mit fertigem Mail-Entwurf (ZIP angehängt, Doppelklick öffnet ihn in Outlook) und dem ZIP. Dazu eine Sammel-ZIP für den Kustoden.
 - **Zielordner je Tenant und änderbare Mailvorlage:** Knopf "Ziel: ..." für den Ablageort, Rechtsklick auf "Pakete für Eltern ..." für die Mailvorlage mit Platzhaltern.

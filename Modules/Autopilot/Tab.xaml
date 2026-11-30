@@ -284,9 +284,9 @@
                                 <Button x:Name="apBtnAusIntune" Content="Intune-Eintrag loeschen ..." Background="#B85C00" Style="{StaticResource DarkButton}" Margin="0,0,8,0"
                                         ToolTip="Fuer markierte Vorgaenge mit erledigtem Wipe den Intune-Eintrag loeschen (Entra-Objekt bleibt)"/>
                                 <Button x:Name="apBtnAusPaket" Content="Pakete fuer Eltern ..." Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11" Margin="0,0,8,0"
-                                        ToolTip="Fuer markierte Vorgaenge je Geraet einen Ordner Nachname_Vorname_Seriennummer mit Mail-Entwurf (Doppelklick oeffnet ihn in Outlook, ZIP angehaengt) und ZIP (Protokoll, Import-CSV, Hinweis fuer die Eltern mit BitLocker-Schluessel, wenn lesbar). Dazu Uebersicht und Sammel-ZIP fuer den Kustoden."/>
+                                        ToolTip="Pakete fuer die markierten Vorgaenge erstellen:&#x0a;- je Geraet ein Ordner Nachname_Vorname_Seriennummer&#x0a;- darin der Mail-Entwurf (Doppelklick oeffnet ihn in Outlook, ZIP haengt dran) und das ZIP&#x0a;- im ZIP: Protokoll, Import-CSV, Hinweis fuer die Eltern (mit BitLocker-Schluessel, wenn lesbar)&#x0a;- dazu Uebersicht und Sammel-ZIP fuer den Kustoden&#x0a;&#x0a;Rechtsklick: Mailvorlage bearbeiten"/>
                                 <Button x:Name="apBtnAusPaketZiel" Content="Ziel: Standard" Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11" Margin="0,0,8,0" MaxWidth="180"
-                                        ToolTip="Zielordner fuer Pakete fuer Eltern dieses Tenants waehlen (Rechtsklick: Standard verwenden)"/>
+                                        ToolTip="Zielordner fuer die Pakete dieses Tenants waehlen"/>
                                 <Button x:Name="apBtnAusPaketOrdner" Content="Pakete-Ordner" Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11" Margin="0,0,8,0"
                                         ToolTip="Neuesten Ordner mit Paketen fuer Eltern des gewaehlten Tenants oeffnen"/>
                                 <Button x:Name="apBtnAusOrdner" Content="Protokolle ..." Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11"

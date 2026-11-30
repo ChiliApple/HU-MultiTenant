@@ -297,10 +297,18 @@
         </Setter>
     </Style>
 
+    <!-- Hilfetexte brechen um (GUI-Standard, eine Stelle fuer alle Fenster und Module): Hoechstbreite, Text mit Umbruch.
+         Die Vorlage gilt nur fuer Text; Tooltips mit eigenen Elementen bleiben, wie sie sind (unter 5.1 und 7 geprueft). -->
     <Style TargetType="ToolTip">
         <Setter Property="Background" Value="#252526"/>
         <Setter Property="Foreground" Value="#CCCCCC"/>
         <Setter Property="BorderBrush" Value="#3E3E42"/>
+        <Setter Property="MaxWidth" Value="560"/>
+        <Style.Resources>
+            <DataTemplate xmlns:sys="clr-namespace:System;assembly=mscorlib" DataType="{x:Type sys:String}">
+                <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+            </DataTemplate>
+        </Style.Resources>
     </Style>
 
     <!-- Kontextmenues dunkel, ohne helle Symbolspalte des Windows-Standards -->

@@ -1493,7 +1493,9 @@ function Update-APPaketZielKnopf {
     $t = Get-APEinTenant
     $z = Get-APPaketZiel $t
     $b.Content = if ($z) { "Ziel: $(Split-Path -Leaf $z)" } else { 'Ziel: Standard' }
-    $b.ToolTip = if ($z) { "Pakete fuer Eltern in $(Get-APTenantName $t) gehen nach:`n$z`n`nKlick: anderen Ordner waehlen. Rechtsklick: Standard verwenden." } else { "Pakete fuer Eltern liegen im App-Datenordner (nur fuer diesen Windows-Benutzer).`n`nKlick: Zielordner fuer diesen Tenant waehlen, z. B. einen freigegebenen Ordner fuer den Kustoden." }
+    $b.ToolTip = if ($z) { "Pakete fuer $(Get-APTenantName $t) gehen nach:`n$z`n`nKlick: anderen Ordner waehlen`nRechtsklick: Standard verwenden" } else { "Pakete liegen im App-Datenordner (nur fuer diesen Windows-Benutzer).`n`nKlick: Zielordner fuer diesen Tenant waehlen, z. B. einen freigegebenen Ordner fuer den Kustoden" }
+    # "Standard verwenden" nur anbieten, wenn ein eigenes Ziel gilt (keine toten Bedienelemente)
+    if ($b.ContextMenu) { $b.ContextMenu.Visibility = $(if ($z) { 'Visible' } else { 'Collapsed' }) }
 }
 function Set-APPaketZielUI {
     $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
