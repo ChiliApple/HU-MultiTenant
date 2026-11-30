@@ -370,6 +370,7 @@ function Get-APNachname([string]$Upn) {
 # neutraler Satz; die Oberflaeche warnt dann mit der Seriennummer).
 #   Zurueckziehen: Retire gesendet/pending/active/done (Wipe) -> entlassen, Daten bleiben
 #   Ausscheiden:   Wipe done                                   -> zurueckgesetzt
+#                  Wipe gesendet/pending/active, Intune weg   -> Auftrag geschickt (vermutlich schon ausgefuehrt)
 #                  Wipe gesendet/pending/active               -> wird beim naechsten Start zurueckgesetzt
 #                  kein Intune-Eintrag und Autopilot entfernt -> nicht mehr registriert
 #   sonst (nicht gesendet, Fehler, failed, canceled, unbekannt, leer, Autopilot noch da) -> neutral
@@ -382,6 +383,9 @@ function Get-APZustand($V) {
         if ($w -in 'gesendet', 'pending', 'active', 'done') { return [pscustomobject]@{ Text = 'Das Gerät wurde aus der Verwaltung der Schule entlassen. Die Daten auf dem Gerät bleiben erhalten.'; Sicher = $true } }
     } elseif ($w -eq 'done') {
         return [pscustomobject]@{ Text = 'Das Gerät wurde aus der Verwaltung der Schule entlassen und auf den Auslieferungszustand zurückgesetzt.'; Sicher = $true }
+    } elseif (($w -in @('gesendet', 'pending', 'active')) -and ("$(if ($V.PSObject.Properties['Intune']) { $V.Intune })" -in @('weg', 'geloescht'))) {
+        # Intune hat das Geraet entfernt, waehrend der Wipe noch als offen gilt: meist schon ausgefuehrt, aber nicht belegt
+        return [pscustomobject]@{ Text = 'Das Gerät wurde aus der Verwaltung der Schule entlassen. Der Auftrag, es auf den Auslieferungszustand zurückzusetzen, wurde an das Gerät geschickt, dabei werden alle Daten darauf gelöscht.'; Sicher = $true }
     } elseif ($w -in 'gesendet', 'pending', 'active') {
         return [pscustomobject]@{ Text = 'Das Gerät wurde aus der Verwaltung der Schule entlassen. Es wird beim nächsten Start mit Internetverbindung auf den Auslieferungszustand zurückgesetzt, alle Daten darauf werden dabei gelöscht.'; Sicher = $true }
     } elseif ($w -eq 'kein Intune-Eintrag' -and $apWeg) {

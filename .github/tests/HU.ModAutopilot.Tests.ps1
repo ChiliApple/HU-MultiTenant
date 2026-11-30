@@ -219,6 +219,11 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
     It 'Zustand: nur belegte Saetze, sonst neutral (unfertiger Vorgang)' {
         $w = $script:V.PSObject.Copy(); $w | Add-Member -NotePropertyName Autopilot -NotePropertyValue 'entfernt' -Force
         $w.Wipe = 'pending'; (Get-APZustand $w).Sicher | Should -BeTrue; Get-APZustandText $w | Should -Match 'beim n'
+        # Intune hat das Geraet entfernt, Wipe noch offen: kein "beim naechsten Start", trotzdem belegt
+        foreach ($x in 'gesendet', 'pending', 'active') { foreach ($i in 'weg', 'geloescht') {
+                $w | Add-Member -NotePropertyName Intune -NotePropertyValue $i -Force; $w.Wipe = $x
+                (Get-APZustand $w).Sicher | Should -BeTrue; Get-APZustandText $w | Should -Match 'Auftrag'; Get-APZustandText $w | Should -Not -Match 'beim n' } }
+        $w.Intune = 'da'
         $w.Wipe = 'done'; Get-APZustandText $w | Should -Match 'zur.ckgesetzt\.$'
         $w.Wipe = 'kein Intune-Eintrag'; Get-APZustandText $w | Should -Match 'nicht mehr registriert'
         foreach ($x in 'nicht gesendet', 'Fehler', 'failed', 'canceled', 'unbekannt', '') { $w.Wipe = $x; (Get-APZustand $w).Sicher | Should -BeFalse -Because "Wipe '$x'" }
