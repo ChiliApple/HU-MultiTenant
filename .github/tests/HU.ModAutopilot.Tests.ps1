@@ -212,6 +212,18 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         & $art '(device.devicePhysicalIds -any (_ -startsWith "[OrderID]:TAG-"))' 'TAG-A' | Should -Be 'mehrere'
         & $art "$eq -or (device.unbekannt.x -eq `"y`")" 'TAG-A' | Should -Be 'unsicher' -Because 'unbekannter Aufbau'
         & $art $eq 'TAG-B' | Should -Be ''
+        # Grammatik eng (checker 30.11.2026): Liste hinter eq, any ohne Klammer in einer Oder-Kette, zu tiefe Verschachtelung
+        & $art '(device.devicePhysicalIds -any (_ -eq ["[OrderID]:TAG-A"]))' 'TAG-A' | Should -Be 'unsicher' -Because 'eq mit Liste ist ungeprueft'
+        & $art '(device.devicePhysicalIds -any (_ -eq ["x","[OrderID]:TAG-A"]))' 'TAG-A' | Should -Be 'unsicher'
+        & $art 'device.displayName -eq "x" or device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-A")' 'TAG-A' | Should -Be 'unsicher' -Because 'any ohne Klammer hinter or'
+        & $art 'device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-A")' 'TAG-A' | Should -Be 'sicher' -Because 'any allein ohne Klammer'
+        & $art ('(' * 25 + $eq + ')' * 25) 'TAG-A' | Should -Be 'unsicher' -Because 'zu tief verschachtelt'
+        & $art ('(' * 5 + $eq + ')' * 5) 'TAG-A' | Should -Be 'sicher'
+        # weitere sichere Schreibweisen (bei Entra gegengeprueft)
+        & $art '(device.devicePhysicalIds -ANY (_ -EQ "[OrderID]:TAG-A")) -OR (device.displayName -eq "x")' 'TAG-A' | Should -Be 'sicher' -Because 'Grossschreibung'
+        & $art "(device.devicePhysicalIds`t-any`r`n(_ -eq `"[OrderID]:TAG-A`"))" 'TAG-A' | Should -Be 'sicher' -Because 'Tabulator und Zeilenumbruch'
+        & $art '(device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-X" -or _ -eq "[OrderID]:TAG-A"))' 'TAG-A' | Should -Be 'sicher' -Because 'mehrere Vergleiche mit or in any'
+        & $art '(user.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-A"))' 'TAG-A' | Should -Not -Be 'sicher' -Because 'falsche Eigenschaft'
         # Rundlauf: die Regel, die die App selbst anlegt, ist fuer jeden gueltigen Tag sicher
         foreach ($t in 'TAG-ALL', '2025-ALL', 'K1-AND', 'X_-not', 'A-Not-B', 'SN-2025', '-', '_') { & $art (New-APGruppenRegel $t) $t | Should -Be 'sicher' -Because $t }
     }

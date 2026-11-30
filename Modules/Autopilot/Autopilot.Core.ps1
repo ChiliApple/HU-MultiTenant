@@ -451,7 +451,7 @@ function Test-APRegelFaengtTag([string]$Regel, [string]$Tag) {
     # Hilfsvariablen heissen p..., weil $regel/$term sonst den Parameter $Regel ([string]) treffen (Gross/Klein egal)
     $tok = Get-APRegelToken $Regel
     if ($null -eq $tok -or -not @($tok).Count) { return $false }
-    $st = @{ I = 0; Tok = @($tok); Hit = $false; Soll = "[OrderID]:$Tag" }
+    $st = @{ I = 0; Tok = @($tok); Hit = $false; Soll = "[OrderID]:$Tag"; D = 0; AnyOhneKlammer = $false }
     $peek = { if ($st.I -lt $st.Tok.Count) { $st.Tok[$st.I].T } else { '' } }
     $nimm = { param($typ) if ((& $peek) -ne $typ) { throw "erwartet $typ" }; $v = $st.Tok[$st.I].V; $st.I++; return $v }
     $wert = {
@@ -471,28 +471,40 @@ function Test-APRegelFaengtTag([string]$Regel, [string]$Tag) {
         param($prop)
         [void](& $nimm 'US')
         $op = ((& $nimm 'OP') -replace '^-', '').ToLowerInvariant()
+        $einText = ((& $peek) -eq 'STR')
         $w = @(& $wert)
-        # nur eq zaehlt: eine in-Liste innerhalb von devicePhysicalIds any (...) lehnt Entra ab (30.11.2026 geprueft)
-        if ($prop -ieq 'device.devicePhysicalIds' -and $op -eq 'eq') {
+        # nur eq mit EINEM Text zaehlt: eine in-Liste an dieser Stelle lehnt Entra ab (30.11.2026 geprueft), eq mit Liste ist ungeprueft
+        if ($prop -ieq 'device.devicePhysicalIds' -and $op -eq 'eq' -and $einText) {
             foreach ($x in $w) { if ([string]::Equals("$x", $st.Soll, [StringComparison]::OrdinalIgnoreCase)) { $st.Hit = $true } }
         }
     }
     $pTerm = $null; $pRegel = $null
     $pTerm = {
         switch (& $peek) {
-            'LP' { [void](& $nimm 'LP'); & $pRegel; [void](& $nimm 'RP') }
+            'LP' {
+                [void](& $nimm 'LP'); $st.D++; if ($st.D -gt 20) { throw 'zu tief verschachtelt' }
+                & $pRegel; [void](& $nimm 'RP'); $st.D--
+            }
             'PROP' {
                 $prop = & $nimm 'PROP'
                 if ((& $peek) -eq 'ANY') {
                     [void](& $nimm 'ANY'); [void](& $nimm 'LP'); & $lam $prop
                     while ((& $peek) -eq 'OR') { [void](& $nimm 'OR'); & $lam $prop }
-                    [void](& $nimm 'RP')
+                    [void](& $nimm 'RP'); $st.AnyOhneKlammer = $true
                 } else { [void](& $nimm 'OP'); [void](& $wert) }
             }
             default { throw 'Term erwartet' }
         }
     }
-    $pRegel = { & $pTerm; while ((& $peek) -eq 'OR') { [void](& $nimm 'OR'); & $pTerm } }
+    # Ein 'PROP any (...)' ohne eigene Klammer nur als einziger Term seiner Ebene (Rangfolge von any gegenueber or ist bei Entra
+    # nicht belegt), z. B.  (device.devicePhysicalIds -any (...)) -or (...)  ist sicher,  A or device.devicePhysicalIds -any (...)  nicht
+    $pRegel = {
+        $st.AnyOhneKlammer = $false; $n = 0; $bloss = $false
+        & $pTerm; $n++; if ($st.AnyOhneKlammer) { $bloss = $true }
+        while ((& $peek) -eq 'OR') { [void](& $nimm 'OR'); $st.AnyOhneKlammer = $false; & $pTerm; $n++; if ($st.AnyOhneKlammer) { $bloss = $true } }
+        if ($bloss -and $n -gt 1) { throw 'any ohne Klammer in einer Oder-Kette' }
+        $st.AnyOhneKlammer = $false
+    }
     try { & $pRegel } catch { return $false }
     return ($st.I -eq $st.Tok.Count -and $st.Hit)
 }
