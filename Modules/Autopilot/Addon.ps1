@@ -1579,12 +1579,14 @@ function Complete-APAusPakete([string]$t, [string[]]$Ids, [hashtable]$Keys, [has
                 if (-not $a) { $ohneAad++ }
                 if ($k.Count) { $mitKey++ }
                 $ks = if ($k.Count) { "$($k.Count)" } elseif (-not $a) { 'keiner (kein Entra-Geraet bekannt)' } elseif (($e -and "$($e.Fehler)") -or $LaufFehler) { 'nicht lesbar' } else { 'keiner' }
-                $nn = ConvertTo-APDateiTeil $nm.Nachname; if (-not $nn) { $nn = 'Geraet' }
-                $z = New-APAusPaket $v $tn $h $gOrd $k "$(ConvertTo-APDateiTeil $v.Seriennummer)_${nn}_Ausscheiden.zip"
+                # ohne Benutzer: ZIP nur mit Seriennummer (der Name steht im Mailtext an die Eltern), Ordner bleibt ohne-Benutzer_...
+                $ohneName = ("$($nm.Nachname)" -eq 'ohne-Benutzer')
+                $nn = if ($ohneName) { '' } else { ConvertTo-APDateiTeil $nm.Nachname }
+                $z = New-APAusPaket $v $tn $h $gOrd $k "$(ConvertTo-APDateiTeil $v.Seriennummer)$(if ($nn) { "_$nn" })_Ausscheiden.zip"
                 New-APElternEml (Get-APElternMail $v $mitHash ([bool]$k.Count) ([IO.Path]::GetFileName($z)) $vorlage $tn $nm) '' $z (Join-Path $gOrd 'Mail an Eltern.eml')
                 if (-not (Get-APZustand $v).Sicher) { $unsicher += "$($v.Seriennummer)" }
                 Add-APAusSchritt $v 'Ausscheide-Paket' "erstellt ($(Split-Path -Leaf $ord)), BitLocker-Schluessel: $ks"
-                [pscustomobject]@{ Ordner = $gn; Seriennummer = $v.Seriennummer; Nachname = "$($nm.Nachname)"; Vorname = "$($nm.Vorname)"; Benutzer = $v.Benutzer; Art = $(if ($v.PSObject.Properties['Art']) { $v.Art } else { 'Ausscheiden' }); Hash = $(if ($mitHash) { 'ja' } else { 'nein' }); BitLocker = $(if ($k.Count) { 'ja' } else { 'nein' }); 'Mail Eltern' = '' }
+                [pscustomobject]@{ Ordner = $gn; Seriennummer = $v.Seriennummer; Nachname = $(if ($ohneName) { '' } else { "$($nm.Nachname)" }); Vorname = "$($nm.Vorname)"; Benutzer = $v.Benutzer; Art = $(if ($v.PSObject.Properties['Art']) { $v.Art } else { 'Ausscheiden' }); Hash = $(if ($mitHash) { 'ja' } else { 'nein' }); BitLocker = $(if ($k.Count) { 'ja' } else { 'nein' }); 'Mail Eltern' = '' }
             })
         # mit BOM, auch unter PowerShell 7 (Excel zeigt Umlaute in Namen sonst falsch)
         [IO.File]::WriteAllText((Join-Path $ord 'Uebersicht.csv'), ((@($liste | Sort-Object Ordner | ConvertTo-Csv -NoTypeInformation -Delimiter ';') -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding($true)))
