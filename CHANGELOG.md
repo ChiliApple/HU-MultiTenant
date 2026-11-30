@@ -11,7 +11,7 @@
 - **Umlaute und ausgefüllte Werte:** in Protokoll, Hinweis für die Eltern, Übergabe-Bestätigung und Mail. Ohne Hash kein Verweis mehr auf eine Import-CSV, die nicht im Paket liegt.
 - **BitLocker-Schlüssel im Paket:** Ist er lesbar, steht er im Hinweis für die Eltern im ZIP, nie im Mailtext, im Protokoll oder in der Übersicht. Ohne Recht entstehen die Pakete ohne Schlüssel, die Ausgabe nennt das fehlende Recht.
 - **Ordner als Link und Knopf Pakete-Ordner:** öffnet den neuesten Paketordner des gewählten Tenants.
-- **Gruppenprüfung beim Aufnehmen:** Eine Gruppenregel mit `-or` (z. B. Tag oder ein anderes Attribut) gilt jetzt als sicher. Bisher hieß sie "zusammengesetzt", die App bot unnötig "Gruppe anlegen" an und warnte fälschlich, die Geräte bekämen kein Profil. Unsicher bleiben nur Regeln mit `-and`, `-not` oder `-all`.
+- **Gruppenprüfung beim Aufnehmen:** Eine Gruppenregel mit `-or` (z. B. Tag oder ein anderes Attribut) gilt jetzt als sicher. Bisher hieß sie "zusammengesetzt", die App bot unnötig "Gruppe anlegen" an und warnte fälschlich, die Geräte bekämen kein Profil. Als unsicher gilt eine Regel nur noch mit `-and`, `-not` oder `-all`, oder wenn der Tag darin nur über `-ne` oder `-match` vorkommt. Gibt es zwei passende Gruppen, zählt die mit Autopilot-Profil.
 
 ### 💾 App-Sicherung
 - **Pakete für Eltern werden nicht mehr gesichert:** Sie enthalten BitLocker-Schlüssel im Klartext. Alles andere aus den Zusatzmodulen bleibt in der Sicherung.

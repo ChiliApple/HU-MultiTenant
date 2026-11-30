@@ -683,12 +683,13 @@ function Update-APAufTag {
     $treffer = @(Find-APTagGruppen $tag @($info.Gruppen))
     $sicher = @($treffer | Where-Object { $_.Art -eq 'sicher' })
     $teile = @(foreach ($g in $treffer) {
-            $art = switch ($g.Art) { 'sicher' { 'faengt diesen Tag' } 'unsicher' { 'Regel nicht eindeutig (-and, -not, -ne, -match) - bitte pruefen' } 'mehrere' { 'trifft mehrere Tags (startsWith/contains)' } }
+            $art = switch ($g.Art) { 'sicher' { 'faengt diesen Tag' } 'unsicher' { 'Regel nicht eindeutig - bitte pruefen' } 'mehrere' { 'trifft mehrere Tags (startsWith/contains)' } }
             "$($g.Name) ($art$(if ("$($g.Aktiv)" -and "$($g.Aktiv)" -ne 'On') { ", Verarbeitung $($g.Aktiv)" }))"
         })
-    if ($sicher.Count) { $script:APAufGruppe = $sicher[0] }
-    # Loeschen anbieten: die eben angelegte Gruppe oder eine sichere Gruppe, die laut Beschreibung von der App stammt (auch aus frueheren Sitzungen)
-    $weg = if ($script:APAufNeueGruppe -and $script:APAufNeueGruppe.Tenant -eq $t) { $script:APAufNeueGruppe } elseif ($sicher.Count -and $sicher[0].VonApp) { [pscustomobject]@{ Tenant = $t; Id = $sicher[0].Id; Name = $sicher[0].Name } } else { $null }
+    if ($sicher.Count) { $script:APAufGruppe = Select-APSichereGruppe $treffer }
+    # Loeschen anbieten: die eben angelegte Gruppe oder die von der App angelegte Gruppe genau dieses Tags (auch aus frueheren Sitzungen)
+    $eigen = Find-APEigeneGruppe $treffer $tag
+    $weg = if ($script:APAufNeueGruppe -and $script:APAufNeueGruppe.Tenant -eq $t) { $script:APAufNeueGruppe } elseif ($eigen) { [pscustomobject]@{ Tenant = $t; Id = $eigen.Id; Name = $eigen.Name } } else { $null }
     $script:APAufGruppeWeg = $weg
     if ($weg) { $c.apBtnAufGruppeWeg.Visibility = 'Visible' }
     if (-not $treffer.Count) {
@@ -704,7 +705,8 @@ function Update-APAufTag {
     }
     $prof = @($treffer | ForEach-Object { @($_.Profile) } | Where-Object { $_ } | Select-Object -Unique)
     if ($prof.Count) { $c.apTxtAufProfil.Text = ($prof -join ', '); $c.apTxtAufProfil.Foreground = Get-HUBrush '#81C784' 'Fg' }
-    elseif ($treffer.Count) { $c.apTxtAufProfil.Text = 'Gruppe hat KEIN Autopilot-Profil - die Geraete bekommen keines (Profil im Portal der Gruppe zuweisen)'; $c.apTxtAufProfil.Foreground = Get-HUBrush '#FFB74D' 'Fg' }
+    elseif ($sicher.Count) { $c.apTxtAufProfil.Text = 'Gruppe hat KEIN Autopilot-Profil - die Geraete bekommen keines (Profil im Portal der Gruppe zuweisen)'; $c.apTxtAufProfil.Foreground = Get-HUBrush '#FFB74D' 'Fg' }
+    elseif ($treffer.Count) { $c.apTxtAufProfil.Text = 'die passenden Gruppen haben kein Autopilot-Profil'; $c.apTxtAufProfil.Foreground = Get-HUBrush '#FFB74D' 'Fg' }
     else { $c.apTxtAufProfil.Text = 'ohne Gruppe kein Profil'; $c.apTxtAufProfil.Foreground = Get-HUBrush '#FFB74D' 'Fg' }
 }
 function Update-APAufRechteBanner {
@@ -1013,7 +1015,7 @@ function Show-APTagDialog([string]$Tenant, [object[]]$Rows) {
             $tr = @(Find-APTagGruppen $tag @($info.Gruppen))
             $si = @($tr | Where-Object { $_.Art -eq 'sicher' })
             # Nachverfolgung: sichere Gruppe, sonst die erste passende (zusammengesetzte Regel) - Profil zaehlt aus allen Treffern
-            $st.Gruppe = $(if ($si.Count) { $si[0] } elseif ($tr.Count) { $tr[0] } else { $null })
+            $st.Gruppe = $(if ($si.Count) { Select-APSichereGruppe $tr } elseif ($tr.Count) { $tr[0] } else { $null })
             $st.Profile = @($tr | ForEach-Object { @($_.Profile) } | Where-Object { $_ } | Select-Object -Unique)
             $dc.txtGruppe.Text = 'Gruppe: ' + $(if ($tr.Count) { (@($tr | ForEach-Object { "$($_.Name) ($(switch ($_.Art) { 'sicher' { 'faengt diesen Tag' } 'unsicher' { 'Regel nicht eindeutig' } 'mehrere' { 'trifft mehrere Tags' } }))" }) -join ', ') } else { 'keine dynamische Gruppe trifft diesen Tag' })
             $dc.txtGruppe.Foreground = Get-HUBrush $(if ($si.Count) { '#81C784' } else { '#FFB74D' }) 'Fg'

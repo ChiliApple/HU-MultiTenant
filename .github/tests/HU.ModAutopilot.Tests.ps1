@@ -193,8 +193,32 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         & $art '(device.devicePhysicalIds -any (_ -ne "[OrderID]:TAG-X"))' 'TAG-A' | Should -Be 'unsicher'
         & $art '(device.devicePhysicalIds -any (_ -startsWith "[OrderID]:TAG-"))' 'TAG-A' | Should -Be 'mehrere'
         & $art "$eq -or (device.devicePhysicalIds -any (_ -notIn [`"[OrderID]:TAG-Z`"]))" 'TAG-A' | Should -Be 'sicher' -Because '-notIn ist kein -not'
-        & $art '(device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-ALL"))' 'TAG-ALL' | Should -Be 'sicher' -Because '-ALL im Tag ist kein Operator'
         & $art $eq 'TAG-B' | Should -Be ''
+        # Werte in Anfuehrungszeichen sind keine Operatoren; Grossschreibung; -in mit -and
+        & $art "$eq -or (device.displayName -eq `"PC 1 -and 2`")" 'TAG-A' | Should -Be 'sicher'
+        & $art "$eq -AND (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
+        & $art "(device.devicePhysicalIds -any (_ -in [`"[OrderID]:TAG-A`"])) -and (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
+        & $art "(device.accountEnabled -eq true)-and$eq" 'TAG-A' | Should -Be 'unsicher' -Because 'true-and ohne Leerzeichen'
+        & $art "(device.devicePhysicalIds -any (_ -ne `"[OrderID]:TAG-X`")) -or $eq" 'TAG-A' | Should -Be 'sicher' -Because '-ne vor -eq mit -or'
+        # Rundlauf: die Regel, die die App selbst anlegt, ist fuer jeden gueltigen Tag sicher (auch mit -ALL, -AND, _-not im Tag)
+        $fn = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'New-APGruppenRegel' }, $true); . ([scriptblock]::Create($fn.Extent.Text))
+        foreach ($t in 'TAG-ALL', '2025-ALL', 'K1-AND', 'X_-not', 'A-Not-B', 'SN-2025') { & $art (New-APGruppenRegel $t) $t | Should -Be 'sicher' -Because $t }
+    }
+    It 'Gruppenwahl: bei mehreren sicheren Gruppen die mit Profil, Loeschen nur fuer die eigene -eq-Gruppe' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Autopilot.Core.ps1'), [ref]$null, [ref]$null)
+        foreach ($n in 'New-APGruppenRegel', 'Select-APSichereGruppe', 'Find-APEigeneGruppe') { . ([scriptblock]::Create(($ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text)) }
+        $ohne = [pscustomobject]@{ Name = 'AP-TAG-A'; Art = 'sicher'; Profile = @(); Aktiv = 'On'; VonApp = $true; Regel = (New-APGruppenRegel 'TAG-A') }
+        $mit = [pscustomobject]@{ Name = 'Gruppe B'; Art = 'sicher'; Profile = @('Profil X'); Aktiv = 'On'; VonApp = $false; Regel = '(device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-A")) -or (device.extensionAttribute1 -eq "x")' }
+        $pause = [pscustomobject]@{ Name = 'A Pause'; Art = 'sicher'; Profile = @('Profil Y'); Aktiv = 'Paused'; VonApp = $false; Regel = '' }
+        $uns = [pscustomobject]@{ Name = 'U'; Art = 'unsicher'; Profile = @('Profil Z'); Aktiv = 'On'; VonApp = $false; Regel = '' }
+        (Select-APSichereGruppe @($ohne, $mit)).Name | Should -Be 'Gruppe B'
+        (Select-APSichereGruppe @($pause, $mit, $ohne)).Name | Should -Be 'Gruppe B' -Because 'Verarbeitung On vor Paused'
+        (Select-APSichereGruppe @($ohne)).Name | Should -Be 'AP-TAG-A'
+        Select-APSichereGruppe @($uns) | Should -BeNullOrEmpty
+        (Find-APEigeneGruppe @($mit, $ohne) 'TAG-A').Name | Should -Be 'AP-TAG-A'
+        $erweitert = [pscustomobject]@{ Name = 'AP-TAG-A'; Art = 'sicher'; Profile = @(); Aktiv = 'On'; VonApp = $true; Regel = "$(New-APGruppenRegel 'TAG-A') -or (device.devicePhysicalIds -any (_ -eq `"[OrderID]:TAG-B`"))" }
+        Find-APEigeneGruppe @($erweitert) 'TAG-A' | Should -BeNullOrEmpty -Because 'erweiterte Regel wird nicht zum Loeschen angeboten'
+        Find-APEigeneGruppe @($mit) 'TAG-A' | Should -BeNullOrEmpty
     }
     It 'Laufordner: zweiter Lauf in derselben Minute bekommt einen eigenen Ordner' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Addon.ps1'), [ref]$null, [ref]$null)

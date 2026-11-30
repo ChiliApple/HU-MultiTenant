@@ -411,8 +411,11 @@ function Get-APRegelTerme([string]$Regel) {
     # Unsicher ist eine Regel nur mit -and, -not oder -all: dann kann ein Geraet mit passendem Tag trotzdem herausfallen.
     # Reine -or-Verknuepfungen (auch mit anderen Attributen, z. B. "-eq [OrderID]:X -or extensionAttribute1 -eq ...") fangen
     # jedes Geraet mit dem Tag sicher (30.11.2026: Gruppe mit -or galt bisher als "zusammengesetzt" und loeste "Gruppe anlegen" aus).
-    # Ganze Operatoren, mit oder ohne Leerzeichen; -notIn, -notContains usw. zaehlen nicht als -not. Klammern werden nicht ausgewertet.
-    $komplex = [regex]::IsMatch("$Regel", '(?i)(?<![A-Za-z])-(and|not|all)(?![A-Za-z])')
+    # Gesucht wird nur ausserhalb von Werten in Anfuehrungszeichen (Tag "2025-ALL" oder Text "PC 1 -and 2" sind keine Operatoren).
+    # Ausserhalb der Werte ist -and/-not/-all immer ein Operator, auch ohne Leerzeichen davor ("true-and(...)" -> unsicher).
+    # -notIn, -notContains usw. zaehlen nicht als -not. Klammern werden nicht ausgewertet.
+    $ohneWerte = "$Regel" -replace '"[^"]*"', '""'
+    $komplex = [regex]::IsMatch($ohneWerte, '(?i)-(and|not|all)(?![A-Za-z])')
     # OrderID kommt vor, aber nichts auswertbar -> nicht weglassen, sondern als unsicher zeigen
     $unklar = ("$Regel" -match '(?i)OrderID' -and -not $terme.Count)
     return [pscustomobject]@{ Terme = $terme; Komplex = [bool]$komplex; Unklar = [bool]$unklar }
@@ -440,6 +443,19 @@ function Find-APTagGruppen([string]$Tag, [object[]]$Gruppen) {
             [pscustomobject]@{ Id = "$($g.Id)"; Name = "$($g.Name)"; Art = $art; Regel = "$($g.Regel)"; Profile = @($g.Profile); Aktiv = "$($g.Verarbeitung)"; VonApp = [bool]($g.PSObject.Properties['VonApp'] -and $g.VonApp) }
         }
     }
+}
+# Welche der sicheren Gruppen gilt fuer Import und Nachverfolgung? Mit Autopilot-Profil zuerst, dann Verarbeitung On, dann Name.
+# (Gibt es neben einer Gruppe mit Profil eine zweite ohne Profil, z. B. frueher von der App angelegt, zaehlt die mit Profil.)
+function Select-APSichereGruppe([object[]]$Treffer) {
+    $s = @($Treffer | Where-Object { $_ -and $_.Art -eq 'sicher' })
+    if (-not $s.Count) { return $null }
+    return (@($s | Sort-Object @{ Expression = { if (@($_.Profile | Where-Object { $_ }).Count) { 0 } else { 1 } } }, @{ Expression = { if ("$($_.Aktiv)" -eq 'On' -or -not "$($_.Aktiv)") { 0 } else { 1 } } }, @{ Expression = { "$($_.Name)" } }) | Select-Object -First 1)
+}
+# Von der App angelegte Gruppe fuer genau diesen Tag (Beschreibung "angelegt von HU-MultiTenant" und unveraenderte -eq-Regel).
+# Nur sie wird zum Loeschen angeboten - eine spaeter erweiterte Regel (z. B. mit -or) nicht mehr.
+function Find-APEigeneGruppe([object[]]$Treffer, [string]$Tag) {
+    $soll = ((New-APGruppenRegel $Tag) -replace '\s+', '').ToUpperInvariant()
+    return (@($Treffer | Where-Object { $_ -and $_.VonApp -and (("$($_.Regel)" -replace '\s+', '').ToUpperInvariant() -eq $soll) }) | Select-Object -First 1)
 }
 # Fehlertexte beim Import (Learn: Troubleshooting registration failures, Fehler 806/808)
 function Get-APImportFehlerText([string]$Name, $Code) {
