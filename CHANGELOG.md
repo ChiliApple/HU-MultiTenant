@@ -1,5 +1,10 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.27 (Testversion)
+
+### 💻 Modul Autopilot 0.5.8
+- **Gruppenprüfung beim Aufnehmen genauer:** Gruppen mit `-or` (z. B. Tag oder ein anderes Attribut) gelten jetzt als "fängt diesen Tag". Kein unnötiges "Gruppe anlegen" und keine falsche Warnung beim Import mehr. Regeln mit `and`, `not` oder `all` bleiben "nicht eindeutig".
+
 ## v2.6.26 (Testversion)
 
 ### 🪟 Oberfläche

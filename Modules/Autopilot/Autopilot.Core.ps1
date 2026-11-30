@@ -415,7 +415,89 @@ function Get-APRegelTerme([string]$Regel) {
     $unklar = ("$Regel" -match '(?i)OrderID' -and -not $terme.Count)
     return [pscustomobject]@{ Terme = $terme; Komplex = [bool]$komplex; Unklar = [bool]$unklar }
 }
-# Welche dynamischen Gruppen treffen den Tag? Art: sicher (-eq), unsicher (zusammengesetzte Regel), mehrere (-startsWith/-contains)
+# Faengt die Regel JEDES Geraet mit diesem Tag sicher? Positivliste als kleine Grammatik (Udo 30.11.2026, 2.6.27):
+#   regel := term (or term)*
+#   term  := ( regel ) | PROP any ( lam (or lam)* ) | PROP OP wert
+#   lam   := _ OP wert
+#   wert  := "Text" | Zahl | true | false | null | [ "Text" (, "Text")* ]
+# Sicher nur, wenn die GANZE Regel so aufgebaut ist und ein  device.devicePhysicalIds any ( _ eq "[OrderID]:<Tag>" )
+# vorkommt (eine in-Liste an dieser Stelle nimmt Entra nicht an). Eine reine Oder-Kette kann Geraete nur dazunehmen, nie ausschliessen.
+# Alles andere ist unsicher: and, not, all (mit oder ohne Bindestrich; Entra nimmt beides an, 30.11.2026 geprueft),
+# Backtick (Maskierung in Texten), Gedankenstriche, unbekannte Woerter, Zeichen oder Verschachtelungen.
+# Quelle: https://learn.microsoft.com/entra/identity/users/groups-dynamic-membership
+$script:APRegelToken = @(
+    @('WS', '\s+'), @('STR', '"[^"]*"'), @('LP', '\('), @('RP', '\)'), @('LB', '\['), @('RB', '\]'), @('KOMMA', ','),
+    @('PROP', '(device|user)\.[A-Za-z_][A-Za-z0-9_]*'), @('US', '_(?![A-Za-z0-9_])'),
+    @('OP', '-?(notStartsWith|notEndsWith|notContains|notMatch|notIn|startsWith|endsWith|contains|match|eq|ne|in)(?![A-Za-z0-9_])'),
+    @('ANY', '-?any(?![A-Za-z0-9_])'), @('OR', '-?or(?![A-Za-z0-9_])'),
+    @('LIT', '(true|false|null)(?![A-Za-z0-9_])|\d+(\.\d+)?(?![A-Za-z0-9_])')
+)
+function Get-APRegelToken([string]$Regel) {
+    $s = "$Regel"; $pos = 0; $out = New-Object System.Collections.Generic.List[object]
+    while ($pos -lt $s.Length) {
+        $treffer = $null
+        foreach ($p in $script:APRegelToken) {
+            $m = [regex]::Match($s.Substring($pos), '^(?i:' + $p[1] + ')')
+            if ($m.Success -and $m.Length) { $treffer = [pscustomobject]@{ T = $p[0]; V = $m.Value }; break }
+        }
+        if (-not $treffer) { return $null }   # unbekanntes Zeichen oder Wort -> nicht auswertbar
+        if ($treffer.T -ne 'WS') { $out.Add($treffer) }
+        $pos += $treffer.V.Length
+    }
+    return , $out.ToArray()
+}
+function Test-APRegelFaengtTag([string]$Regel, [string]$Tag) {
+    if (-not "$Regel".Trim() -or "$Regel".Contains('`')) { return $false }
+    # Hilfsvariablen heissen p..., weil $regel/$term sonst den Parameter $Regel ([string]) treffen (Gross/Klein egal)
+    $tok = Get-APRegelToken $Regel
+    if ($null -eq $tok -or -not @($tok).Count) { return $false }
+    $st = @{ I = 0; Tok = @($tok); Hit = $false; Soll = "[OrderID]:$Tag" }
+    $peek = { if ($st.I -lt $st.Tok.Count) { $st.Tok[$st.I].T } else { '' } }
+    $nimm = { param($typ) if ((& $peek) -ne $typ) { throw "erwartet $typ" }; $v = $st.Tok[$st.I].V; $st.I++; return $v }
+    $wert = {
+        switch (& $peek) {
+            'STR' { $v = & $nimm 'STR'; return $v.Substring(1, $v.Length - 2) }
+            'LIT' { [void](& $nimm 'LIT'); return }
+            'LB' {
+                [void](& $nimm 'LB'); $l = @()
+                $v = & $nimm 'STR'; $l += $v.Substring(1, $v.Length - 2)
+                while ((& $peek) -eq 'KOMMA') { [void](& $nimm 'KOMMA'); $v = & $nimm 'STR'; $l += $v.Substring(1, $v.Length - 2) }
+                [void](& $nimm 'RB'); return $l   # flach zurueckgeben, der Aufrufer sammelt mit @()
+            }
+            default { throw 'Wert erwartet' }
+        }
+    }
+    $lam = {
+        param($prop)
+        [void](& $nimm 'US')
+        $op = ((& $nimm 'OP') -replace '^-', '').ToLowerInvariant()
+        $w = @(& $wert)
+        # nur eq zaehlt: eine in-Liste innerhalb von devicePhysicalIds any (...) lehnt Entra ab (30.11.2026 geprueft)
+        if ($prop -ieq 'device.devicePhysicalIds' -and $op -eq 'eq') {
+            foreach ($x in $w) { if ([string]::Equals("$x", $st.Soll, [StringComparison]::OrdinalIgnoreCase)) { $st.Hit = $true } }
+        }
+    }
+    $pTerm = $null; $pRegel = $null
+    $pTerm = {
+        switch (& $peek) {
+            'LP' { [void](& $nimm 'LP'); & $pRegel; [void](& $nimm 'RP') }
+            'PROP' {
+                $prop = & $nimm 'PROP'
+                if ((& $peek) -eq 'ANY') {
+                    [void](& $nimm 'ANY'); [void](& $nimm 'LP'); & $lam $prop
+                    while ((& $peek) -eq 'OR') { [void](& $nimm 'OR'); & $lam $prop }
+                    [void](& $nimm 'RP')
+                } else { [void](& $nimm 'OP'); [void](& $wert) }
+            }
+            default { throw 'Term erwartet' }
+        }
+    }
+    $pRegel = { & $pTerm; while ((& $peek) -eq 'OR') { [void](& $nimm 'OR'); & $pTerm } }
+    try { & $pRegel } catch { return $false }
+    return ($st.I -eq $st.Tok.Count -and $st.Hit)
+}
+# Welche dynamischen Gruppen treffen den Tag? Art: sicher (faengt den Tag, siehe Test-APRegelFaengtTag; die Gruppe kann
+# zusaetzlich andere Geraete enthalten), unsicher (nicht eindeutig), mehrere (-startsWith/-contains)
 function Find-APTagGruppen([string]$Tag, [object[]]$Gruppen) {
     $t = "$Tag".ToUpperInvariant()
     foreach ($g in @($Gruppen)) {
@@ -433,6 +515,8 @@ function Find-APTagGruppen([string]$Tag, [object[]]$Gruppen) {
             }
         }
         if (-not $art -and $info.Unklar) { $art = 'unsicher' }
+        # "sicher" entscheidet allein die Positivliste; was die alte Pruefung sicher nannte, aber nicht passt, ist unsicher
+        if (Test-APRegelFaengtTag "$($g.Regel)" $Tag) { $art = 'sicher' } elseif ($art -eq 'sicher') { $art = 'unsicher' }
         if ($art) {
             [pscustomobject]@{ Id = "$($g.Id)"; Name = "$($g.Name)"; Art = $art; Regel = "$($g.Regel)"; Profile = @($g.Profile); Aktiv = "$($g.Verarbeitung)"; VonApp = [bool]($g.PSObject.Properties['VonApp'] -and $g.VonApp) }
         }

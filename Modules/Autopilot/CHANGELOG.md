@@ -1,5 +1,14 @@
 # Changelog – Zusatzmodul Autopilot
 
+## v0.5.8 – 30.11.2026 (mit HU-MultiTenant 2.6.27 Test)
+
+### 🧩 Aufnehmen
+- **Gruppenprüfung genauer:** Eine Gruppe gilt jetzt als "fängt diesen Tag", wenn ihre Regel eine reine Oder-Verknüpfung ist und den Tag in `device.devicePhysicalIds -any (_ -eq "[OrderID]:Tag")` enthält, z. B. `... -or (device.extensionAttribute1 -eq "2025")`.
+  - Damit verschwinden bei solchen Gruppen das Orange, das Angebot "Gruppe anlegen" und die falsche Warnung beim Import. Rückfrage und Nachverfolgung kennen Gruppe und Profil.
+  - Geprüft wird mit einer festen Grammatik: Nur was ganz aus bekannten, unschädlichen Teilen besteht, gilt als sicher. `and`, `not` und `all` (mit oder ohne Bindestrich), unbekannte Wörter und Zeichen ergeben "nicht eindeutig".
+  - Die als sicher eingestuften Schreibweisen sind gegen die Prüffunktion von Entra gegengeprüft.
+  - Behebt auch die Grenzen aus 0.5.7: Regeln mit `not` am Anfang, `-all` oder `and` ohne Bindestrich gelten nicht mehr als sicher.
+
 ## v0.5.7 – 30.11.2026 (mit HU-MultiTenant 2.6.26 Test)
 
 ### 🎛️ Tenant-Auswahl

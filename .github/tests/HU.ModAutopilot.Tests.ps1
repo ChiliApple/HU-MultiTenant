@@ -176,25 +176,44 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         # Satzzeichen am Wortende hindert nicht
         ConvertTo-APUmlaut 'Eintrag geloescht. Spaeter pruefen!' | Should -BeExactly "Eintrag gel$([char]0xF6)scht. Sp$($ae)ter pr$($ue)fen!"
     }
-    It 'Gruppenpruefung (strenge Pruefung wie bisher): einfache -eq/-in-Regel sicher, -and und -ne nicht' {
-        # 2.6.26 behaelt die strenge Pruefung: -or gilt weiter als zusammengesetzt. Die genauere Pruefung kommt mit einer Positivliste
-        # (Entra nimmt and/not/all auch ohne Bindestrich an, 30.11.2026 geprueft). Hier nur Faelle, die beide Pruefungen gleich sehen; Grenzen (-or, -not am Anfang, -all) stehen im CHANGELOG.
+    It 'Gruppenpruefung mit Positivliste: nur eine reine Oder-Kette mit dem Tag in devicePhysicalIds -any (_ -eq ...) ist sicher' {
+        # 2.6.27: "sicher" entscheidet allein Test-APRegelFaengtTag (kleine Grammatik). Faelle aus allen Pruefrunden von 2.6.26,
+        # die "sicher"-Faelle am 30.11.2026 bei Entra (evaluateDynamicMembership) gegen ein echtes Geraet gegengeprueft.
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Autopilot.Core.ps1'), [ref]$null, [ref]$null)
-        foreach ($n in 'Get-APRegelTerme', 'Find-APTagGruppen', 'New-APGruppenRegel') { . ([scriptblock]::Create(($ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text)) }
+        foreach ($n in 'Get-APRegelTerme', 'Find-APTagGruppen', 'New-APGruppenRegel', 'Get-APRegelToken', 'Test-APRegelFaengtTag') { . ([scriptblock]::Create(($ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text)) }
+        . ([scriptblock]::Create(($ast.Find({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq '$script:APRegelToken' }, $true)).Extent.Text))
         $art = { param($regel, $tag) $r = @(Find-APTagGruppen $tag @([pscustomobject]@{ Id = '1'; Name = 'G'; Regel = $regel; Profile = @('P'); Verarbeitung = 'On' })); if ($r.Count) { $r[0].Art } else { '' } }
         $eq = '(device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-A"))'
+        $d = [string][char]0x2013
+        # sicher
         & $art $eq 'TAG-A' | Should -Be 'sicher'
-        & $art '(device.devicePhysicalIds -any (_ -in ["[OrderID]:TAG-A","[OrderID]:TAG-B"]))' 'TAG-B' | Should -Be 'sicher'
+        & $art "$eq -or (device.extensionAttribute1 -eq `"2025`")" 'TAG-A' | Should -Be 'sicher' -Because '-or mit anderem Attribut'
+        & $art "$eq -or (device.displayName -startsWith `"X-`")" 'TAG-A' | Should -Be 'sicher'
+        & $art "$eq or (device.displayName -eq `"x`")" 'TAG-A' | Should -Be 'sicher' -Because 'or ohne Bindestrich'
+        & $art '(device.devicePhysicalIds any (_ eq "[OrderID]:TAG-A"))' 'TAG-A' | Should -Be 'sicher' -Because 'any/eq ohne Bindestrich'
+        & $art "$eq -or (device.displayName -eq `"PC 1 -and 2`")" 'TAG-A' | Should -Be 'sicher' -Because '-and nur im Text'
+        & $art '(device.devicePhysicalIds -any (_ -eq "[orderid]:tag-a"))' 'TAG-A' | Should -Be 'sicher' -Because 'Gross/Klein egal'
+        & $art "((device.displayName -eq `"x`") -or ($eq))" 'TAG-A' | Should -Be 'sicher' -Because 'Klammern'
+        & $art "$eq -or (device.devicePhysicalIds -any (_ -eq `"[OrderID]:TAG-B`"))" 'TAG-B' | Should -Be 'sicher'
+        # unsicher
         & $art "$eq -and (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
-        & $art "$eq -AND (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
-        & $art "(device.accountEnabled -eq true)-and$eq" 'TAG-A' | Should -Be 'unsicher' -Because '-and ohne Leerzeichen'
-        & $art "(device.accountEnabled -eq true) and $eq" 'TAG-A' | Should -Be 'unsicher' -Because 'and ohne Bindestrich'
+        & $art "$eq and (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher' -Because 'and ohne Bindestrich'
+        & $art "(device.accountEnabled -eq true)-and$eq" 'TAG-A' | Should -Be 'unsicher'
+        & $art "-not ($eq)" 'TAG-A' | Should -Be 'unsicher'
+        & $art "not $eq" 'TAG-A' | Should -Be 'unsicher'
+        & $art '(device.devicePhysicalIds -all (_ -eq "[OrderID]:TAG-A"))' 'TAG-A' | Should -Be 'unsicher'
+        & $art '(device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-A" and _ -startsWith "[ZTDId]"))' 'TAG-A' | Should -Be 'unsicher'
+        & $art '(device.devicePhysicalIds -any (_ -in ["[OrderID]:TAG-A","[OrderID]:TAG-B"]))' 'TAG-A' | Should -Be 'unsicher' -Because 'in-Liste an dieser Stelle nimmt Entra nicht an'
+        & $art "$eq ${d}or (device.displayName -eq `"x`")" 'TAG-A' | Should -Be 'unsicher' -Because 'Gedankenstrich'
         foreach ($wert in '"a`""', '"a\""', '"a`"b"') { & $art "(device.displayName -eq $wert) -and $eq" 'TAG-A' | Should -Be 'unsicher' -Because "Wert $wert" }
+        & $art ('(device.displayName -eq "a`"") -or ' + $eq) 'TAG-A' | Should -Be 'unsicher' -Because 'Backtick'
+        & $art '(device.displayName -eq "[OrderID]:TAG-A")' 'TAG-A' | Should -Be 'unsicher' -Because 'falsche Eigenschaft: nicht sicher, zur Pruefung angezeigt'
         & $art '(device.devicePhysicalIds -any (_ -ne "[OrderID]:TAG-X"))' 'TAG-A' | Should -Be 'unsicher'
         & $art '(device.devicePhysicalIds -any (_ -startsWith "[OrderID]:TAG-"))' 'TAG-A' | Should -Be 'mehrere'
+        & $art "$eq -or (device.unbekannt.x -eq `"y`")" 'TAG-A' | Should -Be 'unsicher' -Because 'unbekannter Aufbau'
         & $art $eq 'TAG-B' | Should -Be ''
         # Rundlauf: die Regel, die die App selbst anlegt, ist fuer jeden gueltigen Tag sicher
-        foreach ($t in 'TAG-ALL', '2025-ALL', 'K1-AND', 'X_-not', 'A-Not-B', 'SN-2025') { & $art (New-APGruppenRegel $t) $t | Should -Be 'sicher' -Because $t }
+        foreach ($t in 'TAG-ALL', '2025-ALL', 'K1-AND', 'X_-not', 'A-Not-B', 'SN-2025', '-', '_') { & $art (New-APGruppenRegel $t) $t | Should -Be 'sicher' -Because $t }
     }
     It 'Gruppenwahl: bei mehreren sicheren Gruppen die mit Profil, Loeschen nur fuer die eigene -eq-Gruppe' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Autopilot.Core.ps1'), [ref]$null, [ref]$null)
