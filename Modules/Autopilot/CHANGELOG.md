@@ -2,6 +2,12 @@
 
 ## v0.5.7 – 30.11.2026 (mit HU-MultiTenant 2.6.26 Test)
 
+### 🎛️ Tenant-Auswahl
+- **Überall Haken, wie im Rest der App:** Das Dropdown für Aufnehmen, Ausscheiden und Hash-Archiv ist weg, der Kopf wechselt nicht mehr je Reiter.
+  - Übersicht und Tags & Gruppen lesen einen oder mehrere angehakte Tenants.
+  - Aufnehmen, Ausscheiden und Hash-Archiv arbeiten mit genau einem angehakten Tenant. Sind keiner oder mehrere angehakt, zeigen sie statt des Inhalts einen Hinweis. Die App nimmt nie einfach den ersten von mehreren.
+  - Ändert man die Haken, werden alle Reiter neu aufgebaut, damit keine Markierung aus einem anderen Tenant stehen bleibt.
+
 ### 👪 Pakete für Eltern
 - **Ordner je Gerät zum Versenden:** Je Gerät ein Ordner `Nachname_Vorname_Seriennummer`, sortiert wie die Schulliste. Darin:
   - `Mail an Eltern.eml`: fertiger Mail-Entwurf, das ZIP hängt schon dran. Doppelklick öffnet ihn im klassischen Outlook als neue Mail, dann Empfänger und Signatur einsetzen und senden.

@@ -6,6 +6,7 @@
 - **Hilfetexte brechen um:** Lange Hilfetexte laufen nicht mehr über den ganzen Bildschirm, sondern brechen nach etwa einem Drittel der Bildschirmbreite um. Gilt für alle Fenster und Zusatzmodule.
 
 ### 💻 Modul Autopilot 0.5.7
+- **Tenant-Auswahl einheitlich:** überall Haken wie im Rest der App, kein Dropdown mehr. Aufnehmen, Ausscheiden und Hash-Archiv arbeiten mit genau einem angehakten Tenant, sonst steht dort ein Hinweis.
 - **Pakete für Eltern zum Versenden:** je Gerät ein Ordner `Nachname_Vorname_Seriennummer` mit fertigem Mail-Entwurf (ZIP angehängt, Doppelklick öffnet ihn in Outlook) und dem ZIP. Dazu eine Sammel-ZIP für den Kustoden.
 - **Zielordner je Tenant und änderbare Mailvorlage:** Knopf "Ziel: ..." für den Ablageort, Rechtsklick auf "Pakete für Eltern ..." für die Mailvorlage mit Platzhaltern.
 - **Umlaute und ausgefüllte Werte:** in Protokoll, Hinweis für die Eltern, Übergabe-Bestätigung und Mail. Ohne Hash kein Verweis mehr auf eine Import-CSV, die nicht im Paket liegt.

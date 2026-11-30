@@ -6,7 +6,7 @@ Mitgeliefertes Modul für **HU-MultiTenant** (ab 2.5.4, Mindestversion laut `add
 
 ## Funktionen
 
-**Kopf:** oben je Reiter genau eine Tenant-Auswahl – *Übersicht* und *Tags & Gruppen* mit Haken (mehrere Tenants), *Hash-Archiv*, *Aufnehmen* und *Ausscheiden* mit einem gemeinsamen Dropdown (ein Tenant, wird gemerkt). Ein Knopf **Laden** liest je Reiter das Passende. Fehlen Rechte, zeigt der Reiter ein Banner mit **Rechte erteilen …** (die fehlenden Rechte sind vorausgewählt).
+**Kopf:** Haken für alle Reiter, dazu **Laden**. *Übersicht* und *Tags & Gruppen* lesen einen oder mehrere angehakte Tenants. *Aufnehmen*, *Ausscheiden* und *Hash-Archiv* arbeiten mit genau einem angehakten Tenant; sind keiner oder mehrere angehakt, zeigen sie statt des Inhalts einen Hinweis. Fehlen Rechte, zeigt der Reiter ein Banner mit **Rechte erteilen …** (die fehlenden Rechte sind vorausgewählt).
 
 - **Übersicht:** alle Autopilot-Geräte mit Ampel *Bereit / Warnung / Fehlt / Fehler* (bereit = Group Tag + Profil zugewiesen), Hersteller, Modell, Group Tag, Profilstatus, Registrierung, in Intune, Gerätename, **Benutzer (UPN)**, eingerichtet am, letzter Kontakt/Sync, Hinweis. Filter, „nur nicht bereit“, „nur ohne Intune“, Zeitfilter „nur letzte“ (4 h, 24 h, 48 h, heute; nach Einrichtung oder nach Autopilot-Import), Doppelklick = alle Details. **Tabelle / Export** (Excel/CSV, mit UPN, ohne Hash).
   - **Tag ändern …** für markierte Geräte eines Tenants: neuen Tag eintippen oder wählen, Anzeige von Gruppe und Profil des neuen Tags, Warnung bei eingerichteten Geräten (Gruppenwechsel wirkt sofort), Bestätigung mit Tenant-Namen. Geändert wird nur der Group Tag. Danach Nachverfolgung und **Tag-Änderung rückgängig …**.

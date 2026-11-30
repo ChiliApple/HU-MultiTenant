@@ -233,6 +233,19 @@ function Get-APProtokollDir([string]$Tenant, [string]$Dir = '') {
 }
 function ConvertTo-APHtml([string]$T) { return [Net.WebUtility]::HtmlEncode("$T") }
 
+# Reiter fuer genau einen Tenant (Aufnehmen, Ausscheiden, Hash-Archiv): nur bei genau einem Haken ein Tenant, sonst leer.
+# Nie auf "den ersten Haken" ausweichen - sonst wirkt eine Aktion (z. B. Wipe) im falschen Tenant.
+function Get-APEinzigerTenant([string[]]$Keys) {
+    $k = @($Keys | Where-Object { "$_" })
+    if ($k.Count -eq 1) { return "$($k[0])" }
+    return ''
+}
+function Get-APEinTenantHinweis([int]$Anzahl) {
+    if ($Anzahl -eq 1) { return '' }
+    if ($Anzahl -lt 1) { return 'Dieser Reiter arbeitet in genau einem Tenant. Bitte oben einen Tenant anhaken.' }
+    return "Dieser Reiter arbeitet in genau einem Tenant. Oben sind $Anzahl Tenants angehakt - bitte nur einen anhaken."
+}
+
 # --- Texte fuer Dokumente (Protokoll, Hinweis fuer die Eltern, Mailtext, Uebergabe): mit Umlauten und ausgefuellten Werten ---
 # Gespeicherte Werte (Schritte, Status) bleiben ASCII, weil der Code sie vergleicht. Erst beim Schreiben eines Dokuments
 # werden bekannte Wortstaemme umgewandelt. Nur eindeutige Staemme (kein allgemeines ue -> ü, sonst "neue" -> falsch).

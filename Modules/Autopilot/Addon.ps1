@@ -108,7 +108,13 @@ function Update-APTenantChecks {
     if (@($script:Settings.tenants).Count -gt 1) { Add-HUTenantAllToggle $sp { Save-APTenants } }
 }
 function Get-APTenants { return @(Get-HUCheckedTenants $script:Controls['apTenants']) }
-function Save-APTenants { Set-HUStateValue 'apTenants' @(Get-APTenants); try { Save-HUUIState } catch { }; Update-APGrid }
+# Haken geaendert: auch die Reiter fuer genau einen Tenant neu aufbauen (sonst wirkt eine Markierung aus dem alten Tenant im neuen)
+function Save-APTenants {
+    Set-HUStateValue 'apTenants' @(Get-APTenants); try { Save-HUUIState } catch { }
+    Update-APGrid
+    Update-APEinHinweis
+    Update-APArchivGrid; Update-APAufRechteBanner; Update-APAufTag; Update-APAufGrid; Update-APAusRechteBanner; Update-APAusGrid
+}
 
 # ----------------------------------------------------------------------------------------------
 # Uebersicht
@@ -250,20 +256,18 @@ function Show-APDetail($Row) {
 # Hash-Archiv (Stufe 2)
 # ----------------------------------------------------------------------------------------------
 # Ein-Tenant-Auswahl oben (Hash-Archiv, Aufnehmen, Ausscheiden gemeinsam)
-function Get-APEinTenant { $i = $script:Controls['apCmbTenant'].SelectedItem; if ($i) { return "$($i.Tag)" } return '' }
-function Get-APArchivTenant { return (Get-APEinTenant) }
-function Update-APArchivTenants {
-    $cmb = $script:Controls['apCmbTenant']; $cmb.Items.Clear()
-    foreach ($t in @($script:Settings.tenants)) {
-        $it = New-Object System.Windows.Controls.ComboBoxItem
-        $it.Content = "$($t.displayName)"; $it.Tag = "$($t.key)"
-        [void]$cmb.Items.Add($it)
+# Aufnehmen, Ausscheiden, Hash-Archiv: der eine angehakte Tenant oben (bei keinem oder mehreren: leer, Reiter zeigt einen Hinweis)
+function Get-APEinTenant { return (Get-APEinzigerTenant @(Get-APTenants)) }
+function Update-APEinHinweis {
+    $c = $script:Controls
+    $txt = Get-APEinTenantHinweis @(Get-APTenants).Count
+    foreach ($s in 'Auf', 'Aus', 'Archiv') {
+        $b = $c["apEinHinweis$s"]; if (-not $b) { continue }
+        $b.Visibility = $(if ($txt) { 'Visible' } else { 'Collapsed' })
+        $c["apTxtEinHinweis$s"].Text = $txt
     }
-    $first = "$(Get-HUStateValue 'apTenant' '')"
-    if (-not $first) { $first = "$(@(Get-APTenants) | Select-Object -First 1)" }
-    $idx = 0; for ($i = 0; $i -lt $cmb.Items.Count; $i++) { if ("$($cmb.Items[$i].Tag)" -eq $first) { $idx = $i; break } }
-    if ($cmb.Items.Count) { $cmb.SelectedIndex = $idx }
 }
+function Get-APArchivTenant { return (Get-APEinTenant) }
 # Archiv eines Tenants (einmal entschluesseln, dann im Speicher)
 function Get-APArchivDaten([string]$Tenant) {
     if (-not $Tenant) { return @() }
@@ -324,7 +328,7 @@ function Update-APArchivGrid {
 # Dateien/Ordner einlesen
 function Import-APArchivDateien([string[]]$Pfade) {
     $t = Get-APArchivTenant
-    if (-not $t) { Show-HUMessage 'Bitte zuerst einen Tenant waehlen.' -Icon Info; return }
+    if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     $dateien = New-Object System.Collections.ArrayList
     foreach ($p in @($Pfade)) {
         if (Test-Path -LiteralPath $p -PathType Container) { foreach ($x in @(Get-ChildItem -LiteralPath $p -Recurse -File -Include *.csv, *.xlsx -ErrorAction SilentlyContinue)) { [void]$dateien.Add($x.FullName) } }
@@ -439,7 +443,7 @@ function Select-APArchivDateien {
 # Ergebnisse der Wartung abholen (nur lesen) und uebernehmen
 function Start-APArchivAbholen {
     $t = Get-APArchivTenant
-    if (-not $t) { Show-HUMessage 'Bitte zuerst einen Tenant waehlen.' -Icon Info; return }
+    if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     $script:APArchivJobTenant = $t
     Set-APDot $script:Controls['apDotArchiv'] $true
     Write-APLog "Hole Ergebnisse der Wartung $($script:APHashPaketName): $(Get-APTenantName $t) ..." '#4FC3F7'
@@ -504,7 +508,7 @@ function Confirm-APTippen([string]$Text, [string]$TenantName, [int]$Anzahl) {
 # Wartung jetzt ausfuehren: markierte Zeilen, sonst alle Autopilot-Geraete ohne Hash (nur mit Intune-Eintrag)
 function Start-APArchivWartung {
     $t = Get-APArchivTenant
-    if (-not $t) { Show-HUMessage 'Bitte zuerst einen Tenant waehlen.' -Icon Info; return }
+    if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     if (-not @($script:APRows | Where-Object { "$($_.Tenant)" -eq $t }).Count) { Show-HUMessage "Bitte zuerst oben 'Laden' klicken (liest die Intune-Geraete dieses Tenants)." -Icon Info; return }
     $sel = @($script:Controls['apGridArchiv'].SelectedItems | Where-Object { $_ })
     $quelle = if ($sel.Count) { $sel } else { @($script:Controls['apGridArchiv'].ItemsSource | Where-Object { $_ -and $_.HashDa -eq 'nein' }) }
@@ -727,7 +731,7 @@ function Grant-APAufRechte {
 }
 function Start-APAufLaden([switch]$Neu, [string]$Tenant) {
     $t = if ($Tenant) { $Tenant } else { Get-APAufTenant }
-    if (-not $t) { Show-HUMessage 'Bitte zuerst einen Tenant waehlen.' -Icon Info; return }
+    if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     $script:APAufJobTenant = $t
     Set-APDot $script:Controls['apDotAuf'] $true
     Write-APLog "Lade Tags, Gruppen und Profile: $(Get-APTenantName $t) ..." '#4FC3F7'
@@ -826,7 +830,7 @@ function Remove-APAufGruppeUI {
 function Start-APAufImportUI {
     $c = $script:Controls
     $t = Get-APAufTenant; $tag = Get-APAufTag
-    if (-not $t) { Show-HUMessage 'Bitte zuerst einen Tenant waehlen.' -Icon Info; return }
+    if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     if (-not $script:APAufInfo.ContainsKey($t)) { Show-HUMessage "Bitte zuerst oben 'Laden' klicken (prueft, welche Geraete schon registriert sind)." -Icon Info; return }
     if (-not (Test-APTagText $tag)) { Show-HUMessage 'Bitte einen gueltigen Group Tag waehlen oder eintippen (Buchstaben, Ziffern, - und _).' -Icon Info; return }
     $f = @($script:APAufRechte[$t])
@@ -1194,7 +1198,7 @@ function Save-APAusProtokoll([string]$Tenant, $V) {
 function Start-APAusUI {
     $c = $script:Controls
     $t = Get-APEinTenant
-    if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     if (-not $script:APAusRechte.ContainsKey($t)) { Show-HUMessage "Bitte zuerst oben 'Laden' klicken (liest die Geraete und prueft die Rechte)." -Icon Info; return }
     $f = @(@($script:APAusRechte[$t]) | Where-Object { $_ -ne 'BitlockerKey.Read.All' })
     if ($f.Count) { Show-HUMessage "Fuer das Ausscheiden fehlen Rechte: $($f -join ', ') - oben 'Rechte erteilen ...'." -Icon Info; return }
@@ -1330,7 +1334,7 @@ function Send-APAusSyncUI {
 # ----------------------------------------------------------------------------------------------
 function Import-APAusListe([string[]]$Pfade) {
     $c = $script:Controls
-    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     if (-not @($script:APRows | Where-Object { "$($_.Tenant)" -eq $t }).Count) { Show-HUMessage "Bitte zuerst oben 'Laden' klicken." -Icon Info; return }
     $werte = @()
     foreach ($p in @($Pfade)) {
@@ -1370,7 +1374,7 @@ function Select-APAusListe {
 function Start-APZurUI {
     $c = $script:Controls
     $t = Get-APEinTenant
-    if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     if (-not $script:APAusRechte.ContainsKey($t)) { Show-HUMessage "Bitte zuerst oben 'Laden' klicken (liest die Geraete und prueft die Rechte)." -Icon Info; return }
     $f = @(@($script:APAusRechte[$t]) | Where-Object { $_ -ne 'DeviceManagementManagedDevices.ReadWrite.All' })
     if ($f.Count) { Show-HUMessage "Fuer das Zurueckziehen fehlen Rechte: $($f -join ', ') - oben 'Rechte erteilen ...'." -Icon Info; return }
@@ -1505,7 +1509,7 @@ function Update-APPaketZielKnopf {
     [System.Windows.Controls.ContextMenuService]::SetIsEnabled($b, [bool]$z)
 }
 function Set-APPaketZielUI {
-    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     try { Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop } catch { }
     $f = New-Object System.Windows.Forms.FolderBrowserDialog
     $f.Description = "Zielordner fuer Pakete fuer Eltern in $(Get-APTenantName $t) (z. B. freigegebener Ordner fuer den Kustoden). Die ZIP-Dateien enthalten BitLocker-Schluessel."
@@ -1617,12 +1621,12 @@ function Complete-APAusPakete([string]$t, [string[]]$Ids, [hashtable]$Keys, [has
 }
 # Mailvorlage des gewaehlten Tenants im Editor oeffnen (beim ersten Mal mit dem Standardtext angelegt)
 function Edit-APMailVorlage {
-    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     try { $f = Initialize-APMailVorlage $t; Start-Process notepad.exe -ArgumentList "`"$f`""; Write-APLog "Mailvorlage fuer $(Get-APTenantName $t) geoeffnet - nach dem Speichern gilt sie fuer die naechsten Pakete" '#AAAAAA' }
     catch { Show-HUMessage "Mailvorlage: $($_.Exception.Message)" -Icon Warning }
 }
 function Reset-APMailVorlage {
-    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     if (-not (Confirm-HU "Mailvorlage fuer $(Get-APTenantName $t) auf den Standardtext zuruecksetzen? Eigene Aenderungen gehen verloren." 'Mailvorlage')) { return }
     try { [void](Initialize-APMailVorlage $t -Neu); Write-APLog "Mailvorlage fuer $(Get-APTenantName $t) auf Standard gesetzt" '#AAAAAA' } catch { Show-HUMessage "Mailvorlage: $($_.Exception.Message)" -Icon Warning }
 }
@@ -1645,7 +1649,7 @@ function Write-APOrdnerLink([string]$Pfad) {
 }
 # Neuester Paketordner des gewaehlten Tenants: aus dieser Sitzung, sonst der neueste Pakete_* im Zielordner und im App-Datenordner
 function Open-APPaketOrdner {
-    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben genau einen Tenant anhaken.' -Icon Info; return }
     $d = if ($script:APPaketOrdner.ContainsKey($t)) { "$($script:APPaketOrdner[$t])" } else { '' }
     if (-not $d -or -not (Test-Path -LiteralPath $d)) {
         $d = ''
@@ -1803,11 +1807,9 @@ function Get-APVersionText {
 # Kopf je Reiter: Checkboxen (mehrere Tenants) oder Dropdown (ein Tenant) - nie beides
 function Get-APReiter { $i = $script:Controls['apTabs'].SelectedItem; if ($i) { return "$($i.Header)" } return '' }
 function Test-APEinTenantReiter { return ((Get-APReiter) -in 'Hash-Archiv', 'Aufnehmen', 'Ausscheiden') }
+# Reiterwechsel: der Kopf (Haken, Laden) bleibt gleich, nur der gewaehlte Reiter wird aufgefrischt
 function Update-APKopf {
-    $c = $script:Controls
-    $ein = Test-APEinTenantReiter
-    $c.apTenants.Visibility = $(if ($ein) { 'Collapsed' } else { 'Visible' })
-    $c.apEinTenant.Visibility = $(if ($ein) { 'Visible' } else { 'Collapsed' })
+    Update-APEinHinweis
     if ((Get-APReiter) -eq 'Aufnehmen') { Update-APAufRechteBanner; Update-APAufGrid }
     elseif ((Get-APReiter) -eq 'Hash-Archiv') { Update-APArchivGrid }
     elseif ((Get-APReiter) -eq 'Ausscheiden') { Update-APAusRechteBanner; Update-APAusGrid }
@@ -1816,7 +1818,7 @@ function Invoke-APLadenKnopf {
     $r = Get-APReiter
     if (-not (Test-APEinTenantReiter)) { Start-APLaden; return }
     $t = Get-APEinTenant
-    if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    if (-not $t) { Show-HUMessage (Get-APEinTenantHinweis @(Get-APTenants).Count) -Icon Info; return }
     if ($r -eq 'Aufnehmen') { Start-APAufLaden }
     elseif ($r -eq 'Ausscheiden') { Start-APLaden @($t); Start-APAusRechteCheck }
     else { Start-APLaden @($t) }
@@ -1875,12 +1877,6 @@ function Initialize-HUAddonAutopilot {
             Show-HUQSTable -Title 'Autopilot - Geraete' -FilePrefix 'Autopilot-Inventar' -Objects @($r | Select-Object @{ n = 'Tenant'; e = { $_.TenantName } }, Status, Seriennummer, Hersteller, Modell, @{ n = 'Group Tag'; e = { $_.GroupTag } }, Profil, Registrierung, @{ n = 'In Intune'; e = { $_.InIntune } }, @{ n = 'Geraetename'; e = { $_.Geraetename } }, @{ n = 'Benutzer (UPN)'; e = { $_.Benutzer } }, @{ n = 'Eingerichtet am'; e = { $_.EingerichtetAm } }, @{ n = 'Letzter Kontakt'; e = { $_.LetzterKontakt } }, @{ n = 'Letzter Sync'; e = { $_.LetzterSync } }, Hinweis)
         })
     # Hash-Archiv
-    Update-APArchivTenants
-    $c.apCmbTenant.Add_SelectionChanged({
-            $t = Get-APEinTenant
-            if ($t) { Set-HUStateValue 'apTenant' $t; try { Save-HUUIState } catch { } }
-            Update-APArchivGrid; Update-APAufRechteBanner; Update-APAufTag; Update-APAufGrid; Update-APAusRechteBanner; Update-APAusGrid
-        })
     $c.apChkArchivFehlt.Add_Click({ Update-APArchivGrid })
     $c.apChkArchivNicht.Add_Click({ Update-APArchivGrid })
     $c.apTxtArchivFilter.Add_TextChanged({ Update-APArchivGrid })

@@ -214,6 +214,19 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         Find-APEigeneGruppe @($erweitert) 'TAG-A' | Should -BeNullOrEmpty -Because 'erweiterte Regel wird nicht zum Loeschen angeboten'
         Find-APEigeneGruppe @($mit) 'TAG-A' | Should -BeNullOrEmpty
     }
+    It 'Reiter fuer genau einen Tenant: nur bei genau einem Haken, nie der erste von mehreren' {
+        Get-APEinzigerTenant @() | Should -Be ''
+        Get-APEinzigerTenant @('T1') | Should -Be 'T1'
+        Get-APEinzigerTenant @('T1', 'T2') | Should -Be '' -Because 'nicht auf den ersten Haken ausweichen'
+        Get-APEinzigerTenant @('', 'T2') | Should -Be 'T2'
+        Get-APEinTenantHinweis 1 | Should -Be ''
+        Get-APEinTenantHinweis 0 | Should -Match 'einen Tenant anhaken'
+        Get-APEinTenantHinweis 3 | Should -Match '3 Tenants angehakt'
+        # das Dropdown ist weg, die Hinweisflaechen sind da
+        $xaml = Get-Content -LiteralPath (Join-Path $script:Root 'Tab.xaml') -Raw -Encoding UTF8
+        $xaml | Should -Not -Match 'apCmbTenant|apEinTenant"'
+        foreach ($s in 'Auf', 'Aus', 'Archiv') { $xaml | Should -Match "x:Name=`"apEinHinweis$s`"" }
+    }
     It 'Laufordner: zweiter Lauf in derselben Minute bekommt einen eigenen Ordner' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Addon.ps1'), [ref]$null, [ref]$null)
         $fn = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Get-APFreierOrdner' }, $true)
