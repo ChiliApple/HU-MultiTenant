@@ -473,7 +473,7 @@ function Test-APRegelFaengtTag([string]$Regel, [string]$Tag) {
         $op = ((& $nimm 'OP') -replace '^-', '').ToLowerInvariant()
         $einText = ((& $peek) -eq 'STR')
         $w = @(& $wert)
-        # nur eq mit EINEM Text zaehlt: eine in-Liste an dieser Stelle lehnt Entra ab (30.11.2026 geprueft), eq mit Liste ist ungeprueft
+        # nur eq mit EINEM Text zaehlt: in-Liste und eq mit Liste an dieser Stelle lehnt Entra ab (30.11.2026 geprueft)
         if ($prop -ieq 'device.devicePhysicalIds' -and $op -eq 'eq' -and $einText) {
             foreach ($x in $w) { if ([string]::Equals("$x", $st.Soll, [StringComparison]::OrdinalIgnoreCase)) { $st.Hit = $true } }
         }
