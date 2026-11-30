@@ -293,6 +293,9 @@ $script:HUAbAreaOf = [ordered]@{
 $script:HUAbWuDirs = @('WinUpdates-Vorlagen', 'WinUpdates-vorher')
 $script:HUAbWuFileRx = '^[A-Za-z0-9 ._()+-]{1,120}\.json$'
 $script:HUAbSpecial = @{ 'special/teams-ziele.json' = 'notify-targets.json' }
+# Daten von Zusatzmodulen, die NICHT gesichert werden (Pfad unter AddonData, mit /). Nur beim Sichern, Wiederherstellen bleibt gleich.
+# Autopilot: Pakete fuer Eltern enthalten BitLocker-Schluessel im Klartext (ZIP und Mail-Entwurf); Protokolle und Archiv bleiben gesichert.
+$script:HUAbAddonAusschluss = @('^Autopilot/Ausscheiden/[^/]+/[^/]+/Pakete_[^/]*/')
 $script:HUAbFileRx = '^HU-Sicherung_[A-Za-z0-9-]{1,40}_\d{4}-\d{2}-\d{2}_\d{6}\.husicherung$'
 # 071 B3: alles wird beim Lesen im Speicher gehalten -> Gesamtgrenze 2 GB
 $script:HUAbLimits = @{ Files = 200000; EntryBytes = 512MB; TotalBytes = 2GB }
@@ -375,6 +378,7 @@ function Get-HUAppBackupSources {
         $base = (Get-Item -LiteralPath $ad).FullName.TrimEnd('\', '/')
         foreach ($i in @(Get-HUAbFiles $ad)) {
             $rel = $i.FullName.Substring($base.Length + 1).Replace([IO.Path]::DirectorySeparatorChar, '/')
+            if (@($script:HUAbAddonAusschluss | Where-Object { $rel -match $_ }).Count) { continue }
             $n = "appdata/AddonData/$rel"
             if (Resolve-HUAppBackupTarget $n $AppRoot $DataRoot '') { & $add $n $i.FullName }
         }

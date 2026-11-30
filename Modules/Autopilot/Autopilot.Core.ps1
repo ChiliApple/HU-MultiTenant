@@ -438,6 +438,20 @@ function Find-APTagGruppen([string]$Tag, [object[]]$Gruppen) {
         }
     }
 }
+# Welche der sicheren Gruppen gilt fuer Import und Nachverfolgung? Mit Autopilot-Profil zuerst, dann Verarbeitung On, dann Name.
+# (Gibt es neben einer Gruppe mit Profil eine zweite ohne Profil, z. B. frueher von der App angelegt, zaehlt die mit Profil.)
+function Select-APSichereGruppe([object[]]$Treffer) {
+    $s = @($Treffer | Where-Object { $_ -and $_.Art -eq 'sicher' })
+    if (-not $s.Count) { return $null }
+    # Ausschluesse ("Profil X (ausgeschlossen)", siehe Get-APAufInfo) zaehlen nicht als Profil
+    return (@($s | Sort-Object @{ Expression = { if (@($_.Profile | Where-Object { $_ -and "$_" -notlike '* (ausgeschlossen)' }).Count) { 0 } else { 1 } } }, @{ Expression = { if ("$($_.Aktiv)" -eq 'On' -or -not "$($_.Aktiv)") { 0 } else { 1 } } }, @{ Expression = { "$($_.Name)" } }) | Select-Object -First 1)
+}
+# Von der App angelegte Gruppe fuer genau diesen Tag (Beschreibung "angelegt von HU-MultiTenant" und unveraenderte -eq-Regel).
+# Nur sie wird zum Loeschen angeboten - eine spaeter erweiterte Regel (z. B. mit -or) nicht mehr.
+function Find-APEigeneGruppe([object[]]$Treffer, [string]$Tag) {
+    $soll = ((New-APGruppenRegel $Tag) -replace '\s+', '').ToUpperInvariant()
+    return (@($Treffer | Where-Object { $_ -and $_.VonApp -and (("$($_.Regel)" -replace '\s+', '').ToUpperInvariant() -eq $soll) }) | Select-Object -First 1)
+}
 # Fehlertexte beim Import (Learn: Troubleshooting registration failures, Fehler 806/808)
 function Get-APImportFehlerText([string]$Name, $Code) {
     $n = "$Name"
@@ -641,7 +655,7 @@ function Set-APGroupTag([string]$TenantKey, $Settings, [object[]]$Geraete, [stri
 #          https://learn.microsoft.com/graph/api/resources/intune-devices-deviceactionresult (actionState)
 # ---------------------------------------------------------------------------------------------
 $script:APRechteAusscheiden = @('DeviceManagementServiceConfig.ReadWrite.All', 'DeviceManagementManagedDevices.PrivilegedOperations.All', 'DeviceManagementManagedDevices.ReadWrite.All')
-# nur fuer Zurueckziehen: Wiederherstellungsschluessel lesen (jeder Abruf steht im Entra-Ueberwachungsprotokoll)
+# Zurueckziehen und Pakete fuer Eltern: Wiederherstellungsschluessel lesen (jeder Abruf steht im Entra-Ueberwachungsprotokoll)
 $script:APRechteZurueck = @('BitlockerKey.Read.All')
 
 # Vorab-Pruefung je Geraet (4.2) - reine Funktion auf einer Zeile der Uebersicht. Rueckgabe: Ampel (gut/warn/fehler) + Text
@@ -771,6 +785,32 @@ function Get-APBitLocker([string]$Token, [string]$AadId) {
         $d = Invoke-APGet $Token "/informationProtection/bitlocker/recoveryKeys/$($k.id)?`$select=key"
         [pscustomobject]@{ Id = "$($k.id)"; Erstellt = (ConvertTo-APZeit $k.createdDateTime); Laufwerk = $(switch ("$($k.volumeType)") { '1' { 'Betriebssystem' } '2' { 'Daten (fest)' } '3' { 'Wechseldatentraeger' } default { "$($k.volumeType)" } }); Schluessel = "$($d.key)" }
     }
+}
+# Eltern-Pakete: BitLocker-Schluessel je Entra-Geraet und Vor-/Nachname je bisherigem Benutzer lesen.
+# Das Entra-Geraeteobjekt bleibt nach dem Ausscheiden bestehen (am 30.11.2026 an einem ausgeschiedenen Geraet gesehen).
+# Der Schluessel ist danach noch lesbar (30.11.2026 an einem ausgeschiedenen Geraet geprueft).
+# Fehlt das Recht BitlockerKey.Read.All, steht der Fehler je Geraet im Ergebnis - die Pakete entstehen trotzdem.
+# Namen: /users/{upn} (User.Read.All); Konto geloescht oder Recht fehlt -> kein Ergebnis, die Oberflaeche nimmt die Regel aus der UPN.
+# Ins Protokoll kommen nur Anzahlen, nie ein Schluessel, Name oder eine UPN.
+# Quelle: https://learn.microsoft.com/graph/api/user-get
+function Get-APPaketDaten([string]$TenantKey, $Settings, [string[]]$AadIds, [string[]]$Upns) {
+    $tok = Get-APToken $TenantKey $Settings
+    $nk = 0; $nf = 0
+    foreach ($a in @($AadIds | Where-Object { $_ } | Select-Object -Unique)) {
+        $keys = @(); $f = ''
+        try { $keys = @(Get-APBitLocker $tok $a) } catch { $f = "$($_.Exception.Message)" }
+        if ($f) { $nf++ } else { $nk += @($keys | Where-Object { $_ -and "$($_.Schluessel)" }).Count }
+        [pscustomobject]@{ APPaketKey = $true; AadId = $a; Schluessel = @($keys); Fehler = $f }
+    }
+    if (@($AadIds | Where-Object { $_ }).Count) { Write-HULog -Message "Eltern-Pakete: $nk BitLocker-Schluessel gelesen$(if ($nf) { ", $nf Geraet(e) nicht lesbar" })" -Level $(if ($nf) { 'WARN' } else { 'INFO' }) -Tenant $TenantKey }
+    $nn = 0; $alle = @($Upns | Where-Object { $_ } | Select-Object -Unique)
+    foreach ($u in $alle) {
+        # ohne Warnung: die Graph-Meldung bei 404 (Konto geloescht) wuerde die UPN ins Protokoll schreiben
+        $d = $null
+        try { $d = Invoke-GraphRequestWithRetry -Token $tok -Endpoint "https://graph.microsoft.com/v1.0/users/$([Uri]::EscapeDataString($u))?`$select=givenName,surname" -WarningAction SilentlyContinue } catch { $d = $null }
+        if ($d -and -not ($d.PSObject.Properties['IsError'] -and $d.IsError) -and "$($d.surname)") { $nn++; [pscustomobject]@{ APPaketName = $true; Upn = $u; Vorname = "$($d.givenName)"; Nachname = "$($d.surname)" } }
+    }
+    if ($alle.Count) { Write-HULog -Message "Eltern-Pakete: $nn von $($alle.Count) Namen aus Entra gelesen" -Level 'INFO' -Tenant $TenantKey }
 }
 # Geraete: Seriennummer, IntuneId, AadId, ApBenutzer. OhneSchluessel = trotzdem zurueckziehen, wenn kein Schluessel lesbar ist.
 function Start-APZurueckziehen([string]$TenantKey, $Settings, [object[]]$Geraete, [bool]$ApEntfernen = $true, [bool]$OhneSchluessel = $false) {

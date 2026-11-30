@@ -1,5 +1,25 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.26 (Testversion)
+
+### 🪟 Oberfläche
+- **Hilfetexte brechen um:** Lange Hilfetexte laufen nicht mehr über den ganzen Bildschirm, sondern brechen nach etwa einem Drittel der Bildschirmbreite um. Gilt für alle Fenster und Zusatzmodule.
+
+### 💻 Modul Autopilot 0.5.7
+- **Tenant-Auswahl einheitlich:** überall Haken wie im Rest der App, kein Dropdown mehr. Aufnehmen, Ausscheiden und Hash-Archiv arbeiten mit genau einem angehakten Tenant, sonst steht dort ein Hinweis.
+- **Pakete für Eltern zum Versenden:** je Gerät ein Ordner `Nachname_Vorname_Seriennummer` mit fertigem Mail-Entwurf (ZIP angehängt, Doppelklick öffnet ihn in Outlook) und dem ZIP. Dazu eine Sammel-ZIP für den Kustoden.
+- **Zielordner je Tenant und änderbare Mailvorlage:** Knopf "Ziel: ..." für den Ablageort, Rechtsklick auf "Pakete für Eltern ..." für die Mailvorlage mit Platzhaltern.
+- **Umlaute und ausgefüllte Werte:** in Protokoll, Hinweis für die Eltern, Übergabe-Bestätigung und Mail. Ohne Hash kein Verweis mehr auf eine Import-CSV, die nicht im Paket liegt.
+- **BitLocker-Schlüssel im Paket:** Ist er lesbar, steht er im Hinweis für die Eltern im ZIP, nie im Mailtext, im Protokoll oder in der Übersicht. Ohne Recht entstehen die Pakete ohne Schlüssel, die Ausgabe nennt das fehlende Recht.
+- **Ordner als Link und Knopf Pakete-Ordner:** öffnet den neuesten Paketordner des gewählten Tenants.
+- **Aufnehmen, Rückfrage beim Import ehrlicher:** Ohne sichere Gruppe heißt es nicht mehr pauschal "KEIN Autopilot-Profil", sondern nur, was feststeht. Bei zwei sicheren Gruppen zählt die mit Profil.
+
+### 💾 App-Sicherung
+- **Pakete für Eltern werden nicht mehr gesichert:** Sie enthalten BitLocker-Schlüssel im Klartext. Alles andere aus den Zusatzmodulen bleibt in der Sicherung.
+
+### ⚠️ Nach dem Update
+- **Recht BitlockerKey.Read.All** für den Schlüssel in den Paketen (Reiter Autopilot, "Rechte erteilen ...").
+
 ## v2.6.25 (Testversion)
 
 ### 🪟 WIN-Updates
