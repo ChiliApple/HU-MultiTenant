@@ -176,16 +176,15 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         # Satzzeichen am Wortende hindert nicht
         ConvertTo-APUmlaut 'Eintrag geloescht. Spaeter pruefen!' | Should -BeExactly "Eintrag gel$([char]0xF6)scht. Sp$($ae)ter pr$($ue)fen!"
     }
-    It 'Gruppenpruefung (strenge Pruefung wie bisher): nur eine einfache -eq/-in-Regel ist sicher' {
+    It 'Gruppenpruefung (strenge Pruefung wie bisher): einfache -eq/-in-Regel sicher, -and und -ne nicht' {
         # 2.6.26 behaelt die strenge Pruefung: -or gilt weiter als zusammengesetzt. Die genauere Pruefung kommt mit einer Positivliste
-        # (Entra nimmt and/not/all auch ohne Bindestrich an, 30.11.2026 geprueft). Hier nur Faelle, die beide Pruefungen gleich sehen.
+        # (Entra nimmt and/not/all auch ohne Bindestrich an, 30.11.2026 geprueft). Hier nur Faelle, die beide Pruefungen gleich sehen; Grenzen (-or, -not am Anfang, -all) stehen im CHANGELOG.
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Autopilot.Core.ps1'), [ref]$null, [ref]$null)
         foreach ($n in 'Get-APRegelTerme', 'Find-APTagGruppen', 'New-APGruppenRegel') { . ([scriptblock]::Create(($ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text)) }
         $art = { param($regel, $tag) $r = @(Find-APTagGruppen $tag @([pscustomobject]@{ Id = '1'; Name = 'G'; Regel = $regel; Profile = @('P'); Verarbeitung = 'On' })); if ($r.Count) { $r[0].Art } else { '' } }
         $eq = '(device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-A"))'
         & $art $eq 'TAG-A' | Should -Be 'sicher'
         & $art '(device.devicePhysicalIds -any (_ -in ["[OrderID]:TAG-A","[OrderID]:TAG-B"]))' 'TAG-B' | Should -Be 'sicher'
-        & $art "$eq -or (device.extensionAttribute1 -eq `"x`")" 'TAG-A' | Should -Be 'unsicher'
         & $art "$eq -and (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
         & $art "$eq -AND (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
         & $art "(device.accountEnabled -eq true)-and$eq" 'TAG-A' | Should -Be 'unsicher' -Because '-and ohne Leerzeichen'
@@ -201,7 +200,7 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Autopilot.Core.ps1'), [ref]$null, [ref]$null)
         foreach ($n in 'New-APGruppenRegel', 'Select-APSichereGruppe', 'Find-APEigeneGruppe') { . ([scriptblock]::Create(($ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text)) }
         $ohne = [pscustomobject]@{ Name = 'AP-TAG-A'; Art = 'sicher'; Profile = @(); Aktiv = 'On'; VonApp = $true; Regel = (New-APGruppenRegel 'TAG-A') }
-        $mit = [pscustomobject]@{ Name = 'Gruppe B'; Art = 'sicher'; Profile = @('Profil X'); Aktiv = 'On'; VonApp = $false; Regel = '(device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-A")) -or (device.extensionAttribute1 -eq "x")' }
+        $mit = [pscustomobject]@{ Name = 'Gruppe B'; Art = 'sicher'; Profile = @('Profil X'); Aktiv = 'On'; VonApp = $false; Regel = '' }
         $pause = [pscustomobject]@{ Name = 'A Pause'; Art = 'sicher'; Profile = @('Profil Y'); Aktiv = 'Paused'; VonApp = $false; Regel = '' }
         $uns = [pscustomobject]@{ Name = 'U'; Art = 'unsicher'; Profile = @('Profil Z'); Aktiv = 'On'; VonApp = $false; Regel = '' }
         (Select-APSichereGruppe @($ohne, $mit)).Name | Should -Be 'Gruppe B'
@@ -211,7 +210,7 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         (Select-APSichereGruppe @($nurAus, $mit)).Name | Should -Be 'Gruppe B' -Because 'Ausschluss ist kein Profil'
         Select-APSichereGruppe @($uns) | Should -BeNullOrEmpty
         (Find-APEigeneGruppe @($mit, $ohne) 'TAG-A').Name | Should -Be 'AP-TAG-A'
-        $erweitert = [pscustomobject]@{ Name = 'AP-TAG-A'; Art = 'sicher'; Profile = @(); Aktiv = 'On'; VonApp = $true; Regel = "$(New-APGruppenRegel 'TAG-A') -or (device.devicePhysicalIds -any (_ -eq `"[OrderID]:TAG-B`"))" }
+        $erweitert = [pscustomobject]@{ Name = 'AP-TAG-A'; Art = 'sicher'; Profile = @(); Aktiv = 'On'; VonApp = $true; Regel = "$(New-APGruppenRegel 'TAG-A') -or (device.displayName -eq `"x`")" }
         Find-APEigeneGruppe @($erweitert) 'TAG-A' | Should -BeNullOrEmpty -Because 'erweiterte Regel wird nicht zum Loeschen angeboten'
         Find-APEigeneGruppe @($mit) 'TAG-A' | Should -BeNullOrEmpty
     }

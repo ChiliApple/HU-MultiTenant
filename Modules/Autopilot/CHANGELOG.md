@@ -36,7 +36,7 @@
 - **Recht BitlockerKey.Read.All:** Für den Schlüssel in den Paketen braucht die App-Registrierung dieses Recht (oben "Rechte erteilen ..."). Ohne das Recht entstehen die Pakete wie bisher, nur ohne Schlüssel.
 
 ### 🚧 Grenzen
-- **Gruppen mit `-or`** gelten beim Aufnehmen weiter als nicht eindeutig, auch wenn sie den Tag sicher fangen. Die genauere Prüfung folgt in einer nächsten Version.
+- **Gruppenprüfung beim Aufnehmen wie bisher:** Gruppen mit `-or` gelten weiter als nicht eindeutig, auch wenn sie den Tag sicher fangen. Umgekehrt gelten seltene Regeln mit `not` oder `-not` am Anfang, mit `-all` oder mit `and` ohne Bindestrich innerhalb von `-any` noch als sicher, solche Regeln bitte selbst prüfen. Die genauere Prüfung folgt in einer nächsten Version.
 - **Schlüssel nach dem Zurücksetzen:** Nach einem erledigten Wipe gilt der alte Schlüssel nicht mehr. Der Hinweis für die Eltern sagt das.
 - **Signatur:** Outlook fügt sie beim Öffnen des Entwurfs nicht selbst ein ("Einfügen, Signatur"). Geprüft nur im klassischen Outlook.
 - **Eigener Zielordner:** Dort gelten weder die Löschfrage nach 6 Monaten noch die App-Sicherung.
