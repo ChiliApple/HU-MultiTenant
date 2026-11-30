@@ -408,14 +408,17 @@ function Get-APRegelTerme([string]$Regel) {
         $op = $(if ($m.Groups[1].Value -match '(?i)^not') { 'ne' } else { 'eq' })
         foreach ($w in [regex]::Matches($m.Groups[2].Value, '(?i)"\[OrderID\]:([^"]*)"')) { $terme += [pscustomobject]@{ Op = $op; Wert = $w.Groups[1].Value } }
     }
-    # eine reine -in-Liste mit genauen Werten gilt wie -eq (nicht zusammengesetzt)
-    $nurListe = ($terme.Count -gt 1 -and "$Regel" -match '(?i)-in\s*\[' -and -not [regex]::IsMatch("$Regel", '(?i)-(eq|ne|startsWith|notStartsWith|contains|notContains|match|notMatch|notIn)\s*"'))
-    $komplex = ($terme.Count -ne 1 -and -not $nurListe) -or ("$Regel" -match '(?i)\s-(and|or|not)\s') -or ([regex]::Matches("$Regel", '(?i)device\.').Count -gt 1)
+    # Unsicher ist eine Regel nur mit -and, -not oder -all: dann kann ein Geraet mit passendem Tag trotzdem herausfallen.
+    # Reine -or-Verknuepfungen (auch mit anderen Attributen, z. B. "-eq [OrderID]:X -or extensionAttribute1 -eq ...") fangen
+    # jedes Geraet mit dem Tag sicher (30.11.2026: Gruppe mit -or galt bisher als "zusammengesetzt" und loeste "Gruppe anlegen" aus).
+    # Ganze Operatoren, mit oder ohne Leerzeichen; -notIn, -notContains usw. zaehlen nicht als -not. Klammern werden nicht ausgewertet.
+    $komplex = [regex]::IsMatch("$Regel", '(?i)(?<![A-Za-z])-(and|not|all)(?![A-Za-z])')
     # OrderID kommt vor, aber nichts auswertbar -> nicht weglassen, sondern als unsicher zeigen
     $unklar = ("$Regel" -match '(?i)OrderID' -and -not $terme.Count)
     return [pscustomobject]@{ Terme = $terme; Komplex = [bool]$komplex; Unklar = [bool]$unklar }
 }
-# Welche dynamischen Gruppen treffen den Tag? Art: sicher (-eq), unsicher (zusammengesetzte Regel), mehrere (-startsWith/-contains)
+# Welche dynamischen Gruppen treffen den Tag? Art: sicher (faengt den Tag: -eq bzw. -in, ohne -and/-not/-all; kann zusaetzlich
+# andere Geraete fangen), unsicher (Regel mit -and/-not/-all oder -ne/-match), mehrere (-startsWith/-contains)
 function Find-APTagGruppen([string]$Tag, [object[]]$Gruppen) {
     $t = "$Tag".ToUpperInvariant()
     foreach ($g in @($Gruppen)) {

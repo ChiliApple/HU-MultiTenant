@@ -3,7 +3,7 @@
 ## v2.6.26 (Testversion)
 
 ### 🪟 Oberfläche
-- **Hilfetexte brechen um:** Lange Hilfetexte laufen nicht mehr über den ganzen Bildschirm, sondern brechen nach etwa einer halben Bildschirmbreite um. Gilt für alle Fenster und Zusatzmodule.
+- **Hilfetexte brechen um:** Lange Hilfetexte laufen nicht mehr über den ganzen Bildschirm, sondern brechen nach etwa einem Drittel der Bildschirmbreite um. Gilt für alle Fenster und Zusatzmodule.
 
 ### 💻 Modul Autopilot 0.5.7
 - **Pakete für Eltern zum Versenden:** je Gerät ein Ordner `Nachname_Vorname_Seriennummer` mit fertigem Mail-Entwurf (ZIP angehängt, Doppelklick öffnet ihn in Outlook) und dem ZIP. Dazu eine Sammel-ZIP für den Kustoden.
@@ -11,6 +11,7 @@
 - **Umlaute und ausgefüllte Werte:** in Protokoll, Hinweis für die Eltern, Übergabe-Bestätigung und Mail. Ohne Hash kein Verweis mehr auf eine Import-CSV, die nicht im Paket liegt.
 - **BitLocker-Schlüssel im Paket:** Ist er lesbar, steht er im Hinweis für die Eltern im ZIP, nie im Mailtext, im Protokoll oder in der Übersicht. Ohne Recht entstehen die Pakete ohne Schlüssel, die Ausgabe nennt das fehlende Recht.
 - **Ordner als Link und Knopf Pakete-Ordner:** öffnet den neuesten Paketordner des gewählten Tenants.
+- **Gruppenprüfung beim Aufnehmen:** Eine Gruppenregel mit `-or` (z. B. Tag oder ein anderes Attribut) gilt jetzt als sicher. Bisher hieß sie "zusammengesetzt", die App bot unnötig "Gruppe anlegen" an und warnte fälschlich, die Geräte bekämen kein Profil. Unsicher bleiben nur Regeln mit `-and`, `-not` oder `-all`.
 
 ### 💾 App-Sicherung
 - **Pakete für Eltern werden nicht mehr gesichert:** Sie enthalten BitLocker-Schlüssel im Klartext. Alles andere aus den Zusatzmodulen bleibt in der Sicherung.

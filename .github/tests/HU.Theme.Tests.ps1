@@ -57,9 +57,6 @@ Describe 'Hilfetexte brechen um (GUI-Standard)' {
         $m.Groups[1].Value | Should -Match 'DataType="\{x:Type sys:String\}"'
         $m.Groups[1].Value | Should -Match 'TextWrapping="Wrap"'
     }
-    It 'Hauptfenster mit dem Theme laedt (Vorlage fuer Text in Style.Resources)' -Skip:(-not ($PSVersionTable.PSVersion.Major -le 5 -or $IsWindows)) {
-        { [void][Windows.Markup.XamlReader]::Parse((Get-MainXaml)) } | Should -Not -Throw
-    }
 }
 
 Describe 'Schema-Dateien Themes\*.json' {

@@ -683,7 +683,7 @@ function Update-APAufTag {
     $treffer = @(Find-APTagGruppen $tag @($info.Gruppen))
     $sicher = @($treffer | Where-Object { $_.Art -eq 'sicher' })
     $teile = @(foreach ($g in $treffer) {
-            $art = switch ($g.Art) { 'sicher' { 'Regel -eq' } 'unsicher' { 'zusammengesetzte Regel - bitte pruefen' } 'mehrere' { 'trifft mehrere Tags (startsWith/contains)' } }
+            $art = switch ($g.Art) { 'sicher' { 'faengt diesen Tag' } 'unsicher' { 'Regel nicht eindeutig (-and, -not, -ne, -match) - bitte pruefen' } 'mehrere' { 'trifft mehrere Tags (startsWith/contains)' } }
             "$($g.Name) ($art$(if ("$($g.Aktiv)" -and "$($g.Aktiv)" -ne 'On') { ", Verarbeitung $($g.Aktiv)" }))"
         })
     if ($sicher.Count) { $script:APAufGruppe = $sicher[0] }
@@ -843,7 +843,11 @@ function Start-APAufImportUI {
     $tn = Get-APTenantName $t
     $abw = @($neu | Where-Object { "$($_.TagDatei)" -and "$($_.TagDatei)".ToUpperInvariant() -ne $tag.ToUpperInvariant() }).Count
     $warn = @()
-    if (-not $g) { $warn += 'Keine Gruppe trifft den Tag sicher - die Geraete bekommen KEIN Autopilot-Profil.' }
+    if (-not $g) {
+        # nur sagen, was feststeht: ohne jeden Treffer kein Profil; mit unsicheren Treffern ist es offen
+        $andere = @(Find-APTagGruppen $tag @($script:APAufInfo[$t].Gruppen))
+        $warn += $(if ($andere.Count) { "Keine Gruppe faengt den Tag sicher. Ob die Geraete ein Autopilot-Profil bekommen, haengt von diesen Gruppen ab: $(@($andere | ForEach-Object { $_.Name }) -join ', ')." } else { 'Keine dynamische Gruppe faengt den Tag - die Geraete bekommen KEIN Autopilot-Profil.' })
+    }
     elseif (-not @($g.Profile).Count) { $warn += "Gruppe '$($g.Name)' hat kein Autopilot-Profil - die Geraete bekommen keines." }
     if ($abw) { $warn += "$abw Geraet(e) haben in der Datei einen anderen Tag - es gilt '$tag'." }
     if ($nicht) { $warn += "$nicht markierte(s) Geraet(e) sind nicht neu und werden uebersprungen." }
@@ -1011,7 +1015,7 @@ function Show-APTagDialog([string]$Tenant, [object[]]$Rows) {
             # Nachverfolgung: sichere Gruppe, sonst die erste passende (zusammengesetzte Regel) - Profil zaehlt aus allen Treffern
             $st.Gruppe = $(if ($si.Count) { $si[0] } elseif ($tr.Count) { $tr[0] } else { $null })
             $st.Profile = @($tr | ForEach-Object { @($_.Profile) } | Where-Object { $_ } | Select-Object -Unique)
-            $dc.txtGruppe.Text = 'Gruppe: ' + $(if ($tr.Count) { (@($tr | ForEach-Object { "$($_.Name) ($(switch ($_.Art) { 'sicher' { 'Regel -eq' } 'unsicher' { 'zusammengesetzte Regel' } 'mehrere' { 'trifft mehrere Tags' } }))" }) -join ', ') } else { 'keine dynamische Gruppe trifft diesen Tag' })
+            $dc.txtGruppe.Text = 'Gruppe: ' + $(if ($tr.Count) { (@($tr | ForEach-Object { "$($_.Name) ($(switch ($_.Art) { 'sicher' { 'faengt diesen Tag' } 'unsicher' { 'Regel nicht eindeutig' } 'mehrere' { 'trifft mehrere Tags' } }))" }) -join ', ') } else { 'keine dynamische Gruppe trifft diesen Tag' })
             $dc.txtGruppe.Foreground = Get-HUBrush $(if ($si.Count) { '#81C784' } else { '#FFB74D' }) 'Fg'
             $pr = @($tr | ForEach-Object { @($_.Profile) } | Where-Object { $_ } | Select-Object -Unique)
             $dc.txtProfil.Text = 'Profil: ' + $(if ($pr.Count) { $pr -join ', ' } else { '(keines)' })
@@ -1495,7 +1499,8 @@ function Update-APPaketZielKnopf {
     $b.Content = if ($z) { "Ziel: $(Split-Path -Leaf $z)" } else { 'Ziel: Standard' }
     $b.ToolTip = if ($z) { "Pakete fuer $(Get-APTenantName $t) gehen nach:`n$z`n`nKlick: anderen Ordner waehlen`nRechtsklick: Standard verwenden" } else { "Pakete liegen im App-Datenordner (nur fuer diesen Windows-Benutzer).`n`nKlick: Zielordner fuer diesen Tenant waehlen, z. B. einen freigegebenen Ordner fuer den Kustoden" }
     # "Standard verwenden" nur anbieten, wenn ein eigenes Ziel gilt (keine toten Bedienelemente)
-    if ($b.ContextMenu) { $b.ContextMenu.Visibility = $(if ($z) { 'Visible' } else { 'Collapsed' }) }
+    # Sperren statt ausblenden: ein zugeklapptes ContextMenu geht trotzdem (unsichtbar) auf und erscheint spaeter von selbst
+    [System.Windows.Controls.ContextMenuService]::SetIsEnabled($b, [bool]$z)
 }
 function Set-APPaketZielUI {
     $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }

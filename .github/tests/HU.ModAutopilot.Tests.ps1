@@ -176,6 +176,26 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         # Satzzeichen am Wortende hindert nicht
         ConvertTo-APUmlaut 'Eintrag geloescht. Spaeter pruefen!' | Should -BeExactly "Eintrag gel$([char]0xF6)scht. Sp$($ae)ter pr$($ue)fen!"
     }
+    It 'Gruppenpruefung: -or faengt den Tag sicher, -and/-not/-all/-ne/-match nicht' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Autopilot.Core.ps1'), [ref]$null, [ref]$null)
+        foreach ($n in 'Get-APRegelTerme', 'Find-APTagGruppen') { . ([scriptblock]::Create(($ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text)) }
+        $art = { param($regel, $tag) $r = @(Find-APTagGruppen $tag @([pscustomobject]@{ Id = '1'; Name = 'G'; Regel = $regel; Profile = @('P'); Verarbeitung = 'On' })); if ($r.Count) { $r[0].Art } else { '' } }
+        $eq = '(device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-A"))'
+        & $art $eq 'TAG-A' | Should -Be 'sicher'
+        & $art "$eq -or (device.extensionAttribute1 -eq `"x`")" 'TAG-A' | Should -Be 'sicher' -Because '-or mit anderem Attribut'
+        & $art "$eq -or (device.devicePhysicalIds -any (_ -eq `"[OrderID]:TAG-B`"))" 'TAG-B' | Should -Be 'sicher' -Because 'zwei Tags mit -or'
+        & $art '(device.devicePhysicalIds -any (_ -in ["[OrderID]:TAG-A","[OrderID]:TAG-B"]))' 'TAG-B' | Should -Be 'sicher'
+        & $art "$eq -and (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
+        & $art "($eq -or (device.displayName -startsWith `"X`")) -and (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
+        & $art "$eq-and(device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher' -Because '-and ohne Leerzeichen'
+        & $art "-not ($eq)" 'TAG-A' | Should -Be 'unsicher'
+        & $art '(device.devicePhysicalIds -all (_ -eq "[OrderID]:TAG-A"))' 'TAG-A' | Should -Be 'unsicher' -Because '-all ist kein sicherer Treffer'
+        & $art '(device.devicePhysicalIds -any (_ -ne "[OrderID]:TAG-X"))' 'TAG-A' | Should -Be 'unsicher'
+        & $art '(device.devicePhysicalIds -any (_ -startsWith "[OrderID]:TAG-"))' 'TAG-A' | Should -Be 'mehrere'
+        & $art "$eq -or (device.devicePhysicalIds -any (_ -notIn [`"[OrderID]:TAG-Z`"]))" 'TAG-A' | Should -Be 'sicher' -Because '-notIn ist kein -not'
+        & $art '(device.devicePhysicalIds -any (_ -eq "[OrderID]:TAG-ALL"))' 'TAG-ALL' | Should -Be 'sicher' -Because '-ALL im Tag ist kein Operator'
+        & $art $eq 'TAG-B' | Should -Be ''
+    }
     It 'Laufordner: zweiter Lauf in derselben Minute bekommt einen eigenen Ordner' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Addon.ps1'), [ref]$null, [ref]$null)
         $fn = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Get-APFreierOrdner' }, $true)

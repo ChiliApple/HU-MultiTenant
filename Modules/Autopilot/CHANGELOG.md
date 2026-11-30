@@ -7,7 +7,8 @@
   - `Mail an Eltern.eml`: fertiger Mail-Entwurf, das ZIP hängt schon dran. Doppelklick öffnet ihn im klassischen Outlook als neue Mail, dann Empfänger und Signatur einsetzen und senden.
   - das ZIP mit Protokoll, Import-CSV und Hinweis für die Eltern.
   - Vor- und Nachname kommen aus Entra, weil die Benutzernamen je Schule verschieden aufgebaut sind. Ist das Konto schon gelöscht, wird der Name aus dem Benutzernamen abgeleitet.
-- **Sammel-ZIP für den Kustoden:** `Kustode_<Schule>_<Datum>.zip` mit allen Geräteordnern und der Übersicht eines Laufs.
+  - Das ZIP heißt `<Seriennummer>_<Nachname>_Ausscheiden.zip`, ohne bekannten Benutzer nur `<Seriennummer>_Ausscheiden.zip`. Der Ordner heißt dann `ohne-Benutzer_<Seriennummer>`.
+- **Sammel-ZIP für den Kustoden:** `Kustode_<Schule>_<Datum>_<Uhrzeit>.zip` mit allen Geräteordnern und der Übersicht eines Laufs.
 - **Zielordner je Tenant:** Neuer Knopf "Ziel: ...". Er wählt den Ablageort, z. B. einen freigegebenen Ordner für den Kustoden. Ohne Auswahl bleibt alles im App-Datenordner, Rechtsklick stellt das wieder her.
 - **Mailvorlage änderbar:** Rechtsklick auf "Pakete für Eltern ..." öffnet die Mailvorlage des Tenants im Editor.
   - Platzhalter wie `{Seriennummer}`, `{Geraet}`, `{Vorname}`, `{Zustand}`, `{Hash-Absatz}` und `{BitLocker-Absatz}` setzt die App ein.
@@ -21,6 +22,13 @@
   - Der Schlüssel steht nie im Mailtext, im Protokoll, in der Übersicht oder in der Ausgabe. Die Übersicht hat eine Spalte BitLocker (ja/nein).
   - Fehlt das Recht, entstehen die Pakete ohne Schlüssel und die Ausgabe nennt das fehlende Recht.
 - **Ordner als Link und Knopf Pakete-Ordner:** Die Ausgabe zeigt den neuen Ordner zum Anklicken. Der Knopf öffnet den neuesten Paketordner des gewählten Tenants, auch nach einem Neustart.
+
+### 🧩 Aufnehmen
+- **Gruppenprüfung genauer:** Eine Gruppenregel mit `-or` gilt jetzt als sicher, z. B. `(devicePhysicalIds -any (_ -eq "[OrderID]:SN-2025")) -or (extensionAttribute1 -eq "2025")`.
+  - Bisher hieß so eine Regel "zusammengesetzt". Die App bot unnötig "Gruppe anlegen" an, und die Rückfrage beim Import warnte fälschlich, die Geräte bekämen kein Profil.
+  - Unsicher bleiben Regeln mit `-and`, `-not` oder `-all` sowie `-ne` und `-match`.
+  - Die Anzeige heißt jetzt "fängt diesen Tag", weil die Gruppe zusätzlich andere Geräte enthalten kann.
+  - Ohne sichere Gruppe sagt die Rückfrage nur, was feststeht: Ohne jeden Treffer gibt es kein Profil, bei unsicheren Treffern ist es offen.
 
 ### 💾 Sicherung
 - **Pakete für Eltern nicht in der App-Sicherung:** Sie enthalten BitLocker-Schlüssel im Klartext. Protokolle, Hash-Archiv und Mailvorlage werden weiter gesichert.
