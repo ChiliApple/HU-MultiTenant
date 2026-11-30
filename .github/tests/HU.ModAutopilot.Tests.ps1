@@ -195,7 +195,9 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         & $art "$eq -or (device.devicePhysicalIds -any (_ -notIn [`"[OrderID]:TAG-Z`"]))" 'TAG-A' | Should -Be 'sicher' -Because '-notIn ist kein -not'
         & $art $eq 'TAG-B' | Should -Be ''
         # Werte in Anfuehrungszeichen sind keine Operatoren; Grossschreibung; -in mit -and
-        & $art "$eq -or (device.displayName -eq `"PC 1 -and 2`")" 'TAG-A' | Should -Be 'sicher'
+        & $art "$eq -or (device.displayName -eq `"PC 1 -and 2`")" 'TAG-A' | Should -Be 'unsicher' -Because 'fremder Wert mit -and: vorsichtig unsicher'
+        # maskierte Anfuehrungszeichen in fremden Werten duerfen ein echtes -and nicht verstecken
+        foreach ($wert in '"a`""', '"a\""', '"a`"b"') { & $art "(device.displayName -eq $wert) -and $eq" 'TAG-A' | Should -Be 'unsicher' -Because "Wert $wert" }
         & $art "$eq -AND (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
         & $art "(device.devicePhysicalIds -any (_ -in [`"[OrderID]:TAG-A`"])) -and (device.accountEnabled -eq true)" 'TAG-A' | Should -Be 'unsicher'
         & $art "(device.accountEnabled -eq true)-and$eq" 'TAG-A' | Should -Be 'unsicher' -Because 'true-and ohne Leerzeichen'
@@ -214,6 +216,8 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         (Select-APSichereGruppe @($ohne, $mit)).Name | Should -Be 'Gruppe B'
         (Select-APSichereGruppe @($pause, $mit, $ohne)).Name | Should -Be 'Gruppe B' -Because 'Verarbeitung On vor Paused'
         (Select-APSichereGruppe @($ohne)).Name | Should -Be 'AP-TAG-A'
+        $nurAus = [pscustomobject]@{ Name = 'A Ausschluss'; Art = 'sicher'; Profile = @('Profil Q (ausgeschlossen)'); Aktiv = 'On'; VonApp = $false; Regel = '' }
+        (Select-APSichereGruppe @($nurAus, $mit)).Name | Should -Be 'Gruppe B' -Because 'Ausschluss ist kein Profil'
         Select-APSichereGruppe @($uns) | Should -BeNullOrEmpty
         (Find-APEigeneGruppe @($mit, $ohne) 'TAG-A').Name | Should -Be 'AP-TAG-A'
         $erweitert = [pscustomobject]@{ Name = 'AP-TAG-A'; Art = 'sicher'; Profile = @(); Aktiv = 'On'; VonApp = $true; Regel = "$(New-APGruppenRegel 'TAG-A') -or (device.devicePhysicalIds -any (_ -eq `"[OrderID]:TAG-B`"))" }

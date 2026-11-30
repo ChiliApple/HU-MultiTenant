@@ -26,9 +26,9 @@
 ### 🧩 Aufnehmen
 - **Gruppenprüfung genauer:** Eine Gruppenregel mit `-or` gilt jetzt als sicher, z. B. `(devicePhysicalIds -any (_ -eq "[OrderID]:SN-2025")) -or (extensionAttribute1 -eq "2025")`.
   - Bisher hieß so eine Regel "zusammengesetzt". Die App bot unnötig "Gruppe anlegen" an, und die Rückfrage beim Import warnte fälschlich, die Geräte bekämen kein Profil.
-  - Als unsicher gilt eine Regel nur noch mit `-and`, `-not` oder `-all`, oder wenn der Tag darin nur über `-ne` oder `-match` vorkommt. Text in Anführungszeichen zählt dabei nicht (ein Tag wie `2025-ALL` ist kein Operator).
+  - Als unsicher gilt eine Regel nur noch mit `-and`, `-not` oder `-all`, oder wenn der Tag darin nur über `-ne` oder `-match` vorkommt. Der Tag selbst zählt dabei nicht (ein Tag wie `2025-ALL` ist kein Operator). Steht `-and` in einem anderen Wert in Anführungszeichen, gilt die Regel vorsichtshalber als unsicher.
   - Die Anzeige heißt jetzt "fängt diesen Tag", weil die Gruppe zusätzlich andere Geräte enthalten kann.
-  - Gibt es zwei passende Gruppen, zählt die mit Autopilot-Profil. "Angelegte Gruppe löschen ..." gibt es nur für die von der App angelegte Gruppe mit unveränderter Regel.
+  - Gibt es zwei passende Gruppen, zählt die mit Autopilot-Profil. "Angelegte Gruppe löschen ..." gibt es nur für die von der App angelegte Gruppe des gewählten Tags mit unveränderter Regel. Ein reiner Ausschluss zählt bei der Wahl nicht als Profil.
   - Ohne sichere Gruppe sagt die Rückfrage nur, was feststeht: Ohne jeden Treffer gibt es kein Profil, bei unsicheren Treffern ist es offen.
 
 ### 💾 Sicherung

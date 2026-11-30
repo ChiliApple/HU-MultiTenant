@@ -689,7 +689,7 @@ function Update-APAufTag {
     if ($sicher.Count) { $script:APAufGruppe = Select-APSichereGruppe $treffer }
     # Loeschen anbieten: die eben angelegte Gruppe oder die von der App angelegte Gruppe genau dieses Tags (auch aus frueheren Sitzungen)
     $eigen = Find-APEigeneGruppe $treffer $tag
-    $weg = if ($script:APAufNeueGruppe -and $script:APAufNeueGruppe.Tenant -eq $t) { $script:APAufNeueGruppe } elseif ($eigen) { [pscustomobject]@{ Tenant = $t; Id = $eigen.Id; Name = $eigen.Name } } else { $null }
+    $weg = if ($script:APAufNeueGruppe -and $script:APAufNeueGruppe.Tenant -eq $t -and "$($script:APAufNeueGruppe.Tag)".ToUpperInvariant() -eq $tag.ToUpperInvariant()) { $script:APAufNeueGruppe } elseif ($eigen) { [pscustomobject]@{ Tenant = $t; Id = $eigen.Id; Name = $eigen.Name } } else { $null }
     $script:APAufGruppeWeg = $weg
     if ($weg) { $c.apBtnAufGruppeWeg.Visibility = 'Visible' }
     if (-not $treffer.Count) {

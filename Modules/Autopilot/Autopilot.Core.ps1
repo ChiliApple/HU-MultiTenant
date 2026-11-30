@@ -411,11 +411,12 @@ function Get-APRegelTerme([string]$Regel) {
     # Unsicher ist eine Regel nur mit -and, -not oder -all: dann kann ein Geraet mit passendem Tag trotzdem herausfallen.
     # Reine -or-Verknuepfungen (auch mit anderen Attributen, z. B. "-eq [OrderID]:X -or extensionAttribute1 -eq ...") fangen
     # jedes Geraet mit dem Tag sicher (30.11.2026: Gruppe mit -or galt bisher als "zusammengesetzt" und loeste "Gruppe anlegen" aus).
-    # Gesucht wird nur ausserhalb von Werten in Anfuehrungszeichen (Tag "2025-ALL" oder Text "PC 1 -and 2" sind keine Operatoren).
-    # Ausserhalb der Werte ist -and/-not/-all immer ein Operator, auch ohne Leerzeichen davor ("true-and(...)" -> unsicher).
-    # -notIn, -notContains usw. zaehlen nicht als -not. Klammern werden nicht ausgewertet.
-    $ohneWerte = "$Regel" -replace '"[^"]*"', '""'
-    $komplex = [regex]::IsMatch($ohneWerte, '(?i)-(and|not|all)(?![A-Za-z])')
+    # Ausgeblendet werden nur Tag-Werte "[OrderID]:<Tag>" (Buchstaben, Ziffern, - und _): ein Tag wie "2025-ALL" ist kein Operator.
+    # Alles andere wird durchsucht, auch fremde Werte in Anfuehrungszeichen - ein Wert mit "-and" macht die Regel unsicher (vorsichtig).
+    # So braucht es keine Paarbildung der Anfuehrungszeichen, maskierte Zeichen in anderen Werten koennen nichts verstecken.
+    # -and/-not/-all zaehlt auch ohne Leerzeichen davor ("true-and(...)"); -notIn, -notContains usw. zaehlen nicht als -not.
+    $ohneTags = "$Regel" -replace '(?i)"\[OrderID\]:[A-Za-z0-9_-]*"', '""'
+    $komplex = [regex]::IsMatch($ohneTags, '(?i)-(and|not|all)(?![A-Za-z])')
     # OrderID kommt vor, aber nichts auswertbar -> nicht weglassen, sondern als unsicher zeigen
     $unklar = ("$Regel" -match '(?i)OrderID' -and -not $terme.Count)
     return [pscustomobject]@{ Terme = $terme; Komplex = [bool]$komplex; Unklar = [bool]$unklar }
@@ -449,7 +450,8 @@ function Find-APTagGruppen([string]$Tag, [object[]]$Gruppen) {
 function Select-APSichereGruppe([object[]]$Treffer) {
     $s = @($Treffer | Where-Object { $_ -and $_.Art -eq 'sicher' })
     if (-not $s.Count) { return $null }
-    return (@($s | Sort-Object @{ Expression = { if (@($_.Profile | Where-Object { $_ }).Count) { 0 } else { 1 } } }, @{ Expression = { if ("$($_.Aktiv)" -eq 'On' -or -not "$($_.Aktiv)") { 0 } else { 1 } } }, @{ Expression = { "$($_.Name)" } }) | Select-Object -First 1)
+    # Ausschluesse ("Profil X (ausgeschlossen)", siehe Get-APAufInfo) zaehlen nicht als Profil
+    return (@($s | Sort-Object @{ Expression = { if (@($_.Profile | Where-Object { $_ -and "$_" -notlike '* (ausgeschlossen)' }).Count) { 0 } else { 1 } } }, @{ Expression = { if ("$($_.Aktiv)" -eq 'On' -or -not "$($_.Aktiv)") { 0 } else { 1 } } }, @{ Expression = { "$($_.Name)" } }) | Select-Object -First 1)
 }
 # Von der App angelegte Gruppe fuer genau diesen Tag (Beschreibung "angelegt von HU-MultiTenant" und unveraenderte -eq-Regel).
 # Nur sie wird zum Loeschen angeboten - eine spaeter erweiterte Regel (z. B. mit -or) nicht mehr.
