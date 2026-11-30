@@ -42,6 +42,8 @@ $script:APAusWecker = $false
 $script:APAusStatusTenant = ''
 $script:APAusIntuneTenant = ''
 $script:APUebergabeDateien = @()
+$script:APPaketJob = $null       # laufendes Erstellen der Eltern-Pakete (Tenant, Vorgangs-Ids)
+$script:APPaketOrdner = @{}      # Tenant -> zuletzt erstellter Paketordner (Knopf 'Pakete-Ordner')
 # Zeitfilter der Uebersicht ("nur letzte"): Stunden 0 = heute (ab Mitternacht). Ein weiterer Zeitraum ist eine Zeile hier.
 $script:APZeitSpannen = @(@{ Text = '4 h'; Stunden = 4 }, @{ Text = '24 h'; Stunden = 24 }, @{ Text = '48 h'; Stunden = 48 }, @{ Text = 'heute'; Stunden = 0 })
 # Zeitbasis: Feld der Zeile je Eintrag der Auswahl
@@ -1107,7 +1109,7 @@ function Update-APAusRechteBanner {
     $c = $script:Controls; $t = Get-APEinTenant
     $f = if ($t -and $script:APAusRechte.ContainsKey($t)) { @($script:APAusRechte[$t]) } else { @() }
     if (-not $f.Count) { $c.apAusRechte.Visibility = 'Collapsed'; return }
-    $c.apTxtAusRechte.Text = "Fuer Ausscheiden/Zurueckziehen fehlen in $(Get-APTenantName $t): $($f -join ', ')$(if ($f -contains 'BitlockerKey.Read.All') { ' (BitLocker nur fuer Zurueckziehen)' })"
+    $c.apTxtAusRechte.Text = "Fuer Ausscheiden/Zurueckziehen fehlen in $(Get-APTenantName $t): $($f -join ', ')$(if ($f -contains 'BitlockerKey.Read.All') { ' (BitLocker fuer Zurueckziehen und den Schluessel in den Paketen fuer Eltern)' })"
     $c.apAusRechte.Visibility = 'Visible'
 }
 function Start-APAusRechteCheck([switch]$Neu) {
@@ -1158,6 +1160,7 @@ function Update-APAusGrid {
 }
 function Update-APAusVorgangGrid {
     $c = $script:Controls
+    Update-APPaketZielKnopf
     $t = Get-APEinTenant; if (-not $t) { return }
     $alle = @(Get-APAusVorgaenge $t)
     $liste = if ([bool]$c.apChkAusErledigt.IsChecked) { $alle } else { @($alle | Where-Object { Test-APAusOffen $_ }) }
@@ -1460,33 +1463,193 @@ function Remove-APUebergabeDateien {
 }
 
 # ----------------------------------------------------------------------------------------------
-# Ausscheide-Pakete fuer die Eltern (ZIP je Geraet + Uebersicht + Mailtext)
+# Pakete fuer Eltern: je Geraet ein Ordner Nachname_Vorname_Seriennummer mit Mail-Entwurf (.eml, ZIP angehaengt) und ZIP,
+# dazu Uebersicht.csv und eine Sammel-ZIP fuer den Kustoden. Ablage: Zielordner je Tenant (Knopf 'Ziel'), sonst App-Datenordner.
+# Ablauf: BitLocker-Schluessel und Namen im Hintergrund lesen (Auftrag AP-Pakete), danach im Vordergrund schreiben.
+# Der Schluessel steht nur im ZIP (und damit im Anhang der .eml), nie im Protokoll, in den Schritten, der Uebersicht oder der Ausgabe.
 # ----------------------------------------------------------------------------------------------
+function Get-APVorgangAadId($V) { if ($V.PSObject.Properties['AadId']) { return "$($V.AadId)" } return '' }
+function Get-APPaketZielKey([string]$t) { return ('apPaketZiel_' + ("$t" -replace '[^A-Za-z0-9_-]', '')) }
+function Get-APPaketZiel([string]$t) { if (-not $t) { return '' } return "$(Get-HUStateValue (Get-APPaketZielKey $t) '')" }
+# Ordner fuer einen neuen Lauf; '' = abgebrochen. Eigener Zielordner: <Ziel>\Pakete_<Datum>_<Zeit>, sonst wie bisher
+# Ausscheiden\<Tenant>\<Datum>\Pakete_<Zeit> (dort greifen Aufbewahrung und der Ausschluss aus der App-Sicherung).
+function Get-APPaketLaufOrdner([string]$t) {
+    $jetzt = Get-Date
+    $z = Get-APPaketZiel $t
+    if ($z) {
+        if (Test-Path -LiteralPath $z -PathType Container) { return (Get-APFreierOrdner (Join-Path $z "Pakete_$($jetzt.ToString('yyyy-MM-dd_HHmm'))")) }
+        if (-not (Confirm-HU "Der Zielordner fuer $(Get-APTenantName $t) ist nicht erreichbar:`n$z`n`nPakete stattdessen im App-Datenordner ablegen?" 'Pakete fuer Eltern' -Warning)) { return '' }
+    }
+    return (Get-APFreierOrdner (Join-Path (Get-APProtokollDir $t) "Pakete_$($jetzt.ToString('HHmm'))"))
+}
+# Ordner, den es noch nicht gibt (zweiter Lauf in derselben Minute: _2, _3 ...), damit Laeufe sich nie mischen
+function Get-APFreierOrdner([string]$Pfad) {
+    $p = $Pfad; $i = 1
+    while (Test-Path -LiteralPath $p) { $i++; $p = "${Pfad}_$i" }
+    return $p
+}
+function Update-APPaketZielKnopf {
+    $b = $script:Controls['apBtnAusPaketZiel']; if (-not $b) { return }
+    $t = Get-APEinTenant
+    $z = Get-APPaketZiel $t
+    $b.Content = if ($z) { "Ziel: $(Split-Path -Leaf $z)" } else { 'Ziel: Standard' }
+    $b.ToolTip = if ($z) { "Pakete fuer Eltern in $(Get-APTenantName $t) gehen nach:`n$z`n`nKlick: anderen Ordner waehlen. Rechtsklick: Standard verwenden." } else { "Pakete fuer Eltern liegen im App-Datenordner (nur fuer diesen Windows-Benutzer).`n`nKlick: Zielordner fuer diesen Tenant waehlen, z. B. einen freigegebenen Ordner fuer den Kustoden." }
+}
+function Set-APPaketZielUI {
+    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    try { Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop } catch { }
+    $f = New-Object System.Windows.Forms.FolderBrowserDialog
+    $f.Description = "Zielordner fuer Pakete fuer Eltern in $(Get-APTenantName $t) (z. B. freigegebener Ordner fuer den Kustoden). Die ZIP-Dateien enthalten BitLocker-Schluessel."
+    $alt = Get-APPaketZiel $t
+    if ($alt -and (Test-Path -LiteralPath $alt)) { $f.SelectedPath = $alt }
+    if ($f.ShowDialog() -ne 'OK' -or -not $f.SelectedPath) { return }
+    Set-HUStateValue (Get-APPaketZielKey $t) "$($f.SelectedPath)"; try { Save-HUUIState } catch { Write-APLog "Einstellung nicht gespeichert: $($_.Exception.Message)" '#FFB74D' }
+    Write-APLog "Zielordner fuer Pakete in $(Get-APTenantName $t): $($f.SelectedPath)" '#81C784'
+    Update-APPaketZielKnopf
+}
+function Reset-APPaketZiel {
+    $t = Get-APEinTenant; if (-not $t) { return }
+    Set-HUStateValue (Get-APPaketZielKey $t) ''; try { Save-HUUIState } catch { Write-APLog "Einstellung nicht gespeichert: $($_.Exception.Message)" '#FFB74D' }
+    Write-APLog "Pakete fuer Eltern in $(Get-APTenantName $t) wieder im App-Datenordner" '#AAAAAA'
+    Update-APPaketZielKnopf
+}
 function New-APAusPaketeUI {
     $c = $script:Controls
     $t = Get-APEinTenant; if (-not $t) { return }
     $sel = @($c.apGridAusVorgang.SelectedItems | Where-Object { $_ })
     if (-not $sel.Count) { Show-HUMessage "Bitte unten die Vorgaenge markieren (auch abgeschlossene - Haken 'auch abgeschlossene')." -Icon Info; return }
+    if (Test-HUJobRunning 'AP-Pakete') { Show-HUMessage 'Die Pakete werden gerade erstellt - bitte warten.' -Icon Info; return }
     $alle = @(Get-APAusVorgaenge $t)
     $ziel = @($alle | Where-Object { $v = $_; @($sel | Where-Object { $_.Id -eq $v.Id }).Count })
+    $ids = [string[]]@($ziel | ForEach-Object { "$($_.Id)" })
+    $aad = [string[]]@($ziel | ForEach-Object { Get-APVorgangAadId $_ } | Where-Object { $_ } | Select-Object -Unique)
+    $upn = [string[]]@($ziel | ForEach-Object { "$($_.Benutzer)" } | Where-Object { $_ -match '@' } | Select-Object -Unique)
+    # Ablageort zuerst (vor dem Lesen der Schluessel): nicht erreichbarer Zielordner -> Rueckfrage, bei Nein nichts lesen
+    $ord = Get-APPaketLaufOrdner $t
+    if (-not $ord) { Write-APLog 'Pakete fuer Eltern abgebrochen: Zielordner nicht erreichbar' '#FFB74D'; return }
+    if (-not $aad.Count -and -not $upn.Count) { Complete-APAusPakete $t $ids @{} @{} '' $ord; return }
+    $script:APPaketJob = [pscustomobject]@{ Tenant = $t; Ids = $ids; Ordner = $ord }
+    Set-APDot $c['apDotAus'] $true
+    Write-APLog "Pakete fuer Eltern: BitLocker-Schluessel und Namen fuer $($ids.Count) Vorgang/Vorgaenge lesen ..." '#4FC3F7'
+    $ok = Start-HUJob -Name 'AP-Pakete' -Quiet -Output $c['apLog'] -Vars @{ APCore = $script:APCore; APTenant = $t; APAad = $aad; APUpn = $upn } -Code {
+        . $APCore
+        try { Get-APPaketDaten $APTenant $Settings $APAad $APUpn; [pscustomobject]@{ APPaketLauf = $true; Fehler = '' } }
+        catch { Write-HULog -Message "Pakete: $($_.Exception.Message)" -Level 'WARN' -Tenant $APTenant; [pscustomobject]@{ APPaketLauf = $true; Fehler = "$($_.Exception.Message)" } }
+    } -OnDone {
+        param($res, $errs)
+        Set-APDot $script:Controls['apDotAus'] $false
+        $j = $script:APPaketJob; $script:APPaketJob = $null
+        if (-not $j) { return }
+        $keys = @{}; $namen = @{}; $lauf = 'kein Ergebnis vom Hintergrundauftrag'
+        foreach ($e in @($res | Where-Object { $_ })) {
+            if ($e.PSObject.Properties['APPaketKey']) { $keys["$($e.AadId)"] = $e }
+            elseif ($e.PSObject.Properties['APPaketName']) { $namen["$($e.Upn)".ToLowerInvariant()] = $e }
+            elseif ($e.PSObject.Properties['APPaketLauf']) { $lauf = "$($e.Fehler)" }
+        }
+        Complete-APAusPakete $j.Tenant ([string[]]@($j.Ids)) $keys $namen $lauf "$($j.Ordner)"
+    }
+    if (-not $ok) { Set-APDot $c['apDotAus'] $false; $script:APPaketJob = $null }
+}
+# Pakete schreiben. $Keys: AadId -> Schluessel/Fehler, $Namen: upn (klein) -> Vor-/Nachname, $LaufFehler: Fehler des ganzen Auftrags
+function Complete-APAusPakete([string]$t, [string[]]$Ids, [hashtable]$Keys, [hashtable]$Namen, [string]$LaufFehler, [string]$Ord) {
+    $alle = @(Get-APAusVorgaenge $t)
+    $ziel = @($alle | Where-Object { $Ids -contains "$($_.Id)" })
+    if (-not $ziel.Count) { return }
     $tn = Get-APTenantName $t
     try {
-        $daten = @(Get-APArchivDaten $t)
-        $ord = Join-Path (Get-APProtokollDir $t) "Pakete_$((Get-Date).ToString('HHmm'))"
+        $ord = $Ord
         New-Item -ItemType Directory -Path $ord -Force | Out-Null
+        $daten = @(Get-APArchivDaten $t)
+        $vorlage = ''; try { $vorlage = Get-APMailVorlage $t } catch { Write-APLog "Mailvorlage nicht lesbar, Standardtext: $($_.Exception.Message)" '#FFB74D' }
+        $fremd = @(Get-APMailVorlageFremd $vorlage); if ($fremd.Count) { Write-APLog "Mailvorlage: unbekannte Platzhalter {$($fremd -join '}, {')} - bleiben unveraendert stehen" '#FFB74D' }
+        $mitKey = 0; $fehler = @(); $unsicher = @(); $ohneAad = 0; $belegt = @{}
         $liste = @(foreach ($v in $ziel) {
                 $h = Get-APNeuesterHash $daten $v.Seriennummer
-                $z = New-APAusPaket $v $tn $h $ord
-                Add-APAusSchritt $v 'Ausscheide-Paket' ([IO.Path]::GetFileName($z))
-                [pscustomobject]@{ Seriennummer = $v.Seriennummer; Benutzer = $v.Benutzer; Art = $(if ($v.PSObject.Properties['Art']) { $v.Art } else { 'Ausscheiden' }); Hash = $(if ($h) { 'ja' } else { 'nein' }); Paket = [IO.Path]::GetFileName($z); 'Mail Eltern' = '' }
+                $mitHash = [bool]($h -and "$($h.Hash)")
+                $u = "$($v.Benutzer)".ToLowerInvariant()
+                $nm = if ($u -and $Namen.ContainsKey($u)) { $Namen[$u] } else { Get-APNameAusUpn "$($v.Benutzer)" }
+                $gn = Get-APGeraeteOrdnerName $nm $v.Seriennummer
+                if ($belegt.ContainsKey($gn)) { $belegt[$gn]++; $gn = "${gn}_$($belegt[$gn])" } else { $belegt[$gn] = 1 }
+                $gOrd = Join-Path $ord $gn
+                New-Item -ItemType Directory -Path $gOrd -Force | Out-Null
+                $a = Get-APVorgangAadId $v
+                $e = if ($a -and $Keys.ContainsKey($a)) { $Keys[$a] } else { $null }
+                $k = @(if ($e) { @($e.Schluessel | Where-Object { $_ -and "$($_.Schluessel)" }) })
+                if ($e -and "$($e.Fehler)") { $fehler += "$($e.Fehler)" }
+                if (-not $a) { $ohneAad++ }
+                if ($k.Count) { $mitKey++ }
+                $ks = if ($k.Count) { "$($k.Count)" } elseif (-not $a) { 'keiner (kein Entra-Geraet bekannt)' } elseif (($e -and "$($e.Fehler)") -or $LaufFehler) { 'nicht lesbar' } else { 'keiner' }
+                $nn = ConvertTo-APDateiTeil $nm.Nachname; if (-not $nn) { $nn = 'Geraet' }
+                $z = New-APAusPaket $v $tn $h $gOrd $k "$(ConvertTo-APDateiTeil $v.Seriennummer)_${nn}_Ausscheiden.zip"
+                New-APElternEml (Get-APElternMail $v $mitHash ([bool]$k.Count) ([IO.Path]::GetFileName($z)) $vorlage $tn $nm) '' $z (Join-Path $gOrd 'Mail an Eltern.eml')
+                if (-not (Get-APZustand $v).Sicher) { $unsicher += "$($v.Seriennummer)" }
+                Add-APAusSchritt $v 'Ausscheide-Paket' "erstellt ($(Split-Path -Leaf $ord)), BitLocker-Schluessel: $ks"
+                [pscustomobject]@{ Ordner = $gn; Seriennummer = $v.Seriennummer; Nachname = "$($nm.Nachname)"; Vorname = "$($nm.Vorname)"; Benutzer = $v.Benutzer; Art = $(if ($v.PSObject.Properties['Art']) { $v.Art } else { 'Ausscheiden' }); Hash = $(if ($mitHash) { 'ja' } else { 'nein' }); BitLocker = $(if ($k.Count) { 'ja' } else { 'nein' }); 'Mail Eltern' = '' }
             })
-        $liste | Export-Csv -LiteralPath (Join-Path $ord 'Uebersicht.csv') -NoTypeInformation -Encoding UTF8 -Delimiter ';'
-        $mail = "Betreff: Schulgeraet Ihres Kindes - Unterlagen fuer eine neue Schule`r`n`r`nSehr geehrte Eltern,`r`n`r`nim Anhang finden Sie die Unterlagen zum Schulgeraet Ihres Kindes (Seriennummer <Seriennummer>).`r`nWechselt Ihr Kind an eine Schule, die Geraete mit Windows Autopilot verwaltet, geben Sie bitte die Datei <Seriennummer>_Autopilot-Import.csv an die IT der neuen Schule weiter.`r`n`r`nMit freundlichen Gruessen`r`n<Name>"
-        [IO.File]::WriteAllText((Join-Path $ord 'Mailtext.txt'), $mail, (New-Object Text.UTF8Encoding($true)))
+        # mit BOM, auch unter PowerShell 7 (Excel zeigt Umlaute in Namen sonst falsch)
+        [IO.File]::WriteAllText((Join-Path $ord 'Uebersicht.csv'), ((@($liste | Sort-Object Ordner | ConvertTo-Csv -NoTypeInformation -Delimiter ';') -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding($true)))
+        $lauf = (Split-Path -Leaf $ord) -replace '^Pakete_', ''
+        if ($lauf -notmatch '^\d{4}-\d{2}-\d{2}') { $lauf = "$(Split-Path -Leaf (Split-Path -Parent $ord))_$lauf" }
+        $sammel = $null
+        try { $sammel = New-APSammelZip $ord "Kustode_$(ConvertTo-APDateiTeil $tn)_$lauf.zip" } catch { Write-APLog "Sammel-ZIP: $($_.Exception.Message)" '#FFB74D' }
         Save-APAusVorgaenge $t $alle
-        Write-APLog "$($liste.Count) Ausscheide-Paket(e) erstellt: $ord (ohne BitLocker-Schluessel)" '#81C784'
+        $script:APPaketOrdner[$t] = $ord
+        Write-APLog "$($liste.Count) Paket(e) fuer Eltern in $tn erstellt (je Geraet ein Ordner mit Mail-Entwurf), $mitKey mit BitLocker-Schluessel$(if ($sammel) { ', dazu die Sammel-ZIP fuer den Kustoden' })$(if ($mitKey) { ' - vertraulich behandeln' })" '#81C784'
+        $fehler = @($fehler | Select-Object -Unique)
+        if ($fehler.Count) { Write-APLog "BitLocker-Schluessel nicht lesbar: $($fehler -join '; ')$(if (($fehler -join ' ') -match '403') { " - es fehlt das Recht BitlockerKey.Read.All, oben 'Rechte erteilen ...'" })" '#FFB74D' }
+        if ($LaufFehler) { Write-APLog "Hintergrundauftrag: $LaufFehler - Pakete ohne BitLocker-Schluessel und ohne Namen aus Entra erstellt" '#FFB74D' }
+        if ($ohneAad) { Write-APLog "$ohneAad Vorgang/Vorgaenge ohne bekanntes Entra-Geraet (aeltere Vorgaenge) - dort kein BitLocker-Schluessel" '#AAAAAA' }
+        if ($unsicher.Count) { Write-APLog "Vorgang noch nicht abgeschlossen: $($unsicher -join ', ') - der Text fuer die Eltern ist neutral gehalten; nach dem Abschluss die Pakete neu erstellen" '#FFB74D' }
+        Write-APOrdnerLink $ord
         Start-Process explorer.exe -ArgumentList "`"$ord`""
     } catch { Show-HUMessage "Pakete: $($_.Exception.Message)" -Icon Error }
+}
+# Mailvorlage des gewaehlten Tenants im Editor oeffnen (beim ersten Mal mit dem Standardtext angelegt)
+function Edit-APMailVorlage {
+    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    try { $f = Initialize-APMailVorlage $t; Start-Process notepad.exe -ArgumentList "`"$f`""; Write-APLog "Mailvorlage fuer $(Get-APTenantName $t) geoeffnet - nach dem Speichern gilt sie fuer die naechsten Pakete" '#AAAAAA' }
+    catch { Show-HUMessage "Mailvorlage: $($_.Exception.Message)" -Icon Warning }
+}
+function Reset-APMailVorlage {
+    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    if (-not (Confirm-HU "Mailvorlage fuer $(Get-APTenantName $t) auf den Standardtext zuruecksetzen? Eigene Aenderungen gehen verloren." 'Mailvorlage')) { return }
+    try { [void](Initialize-APMailVorlage $t -Neu); Write-APLog "Mailvorlage fuer $(Get-APTenantName $t) auf Standard gesetzt" '#AAAAAA' } catch { Show-HUMessage "Mailvorlage: $($_.Exception.Message)" -Icon Warning }
+}
+# Ordnerpfad als anklickbare Zeile in der Ausgabe (aeltere App ohne Add-HUOutputBlock/Get-HUBrush: als Text)
+function Write-APOrdnerLink([string]$Pfad) {
+    $rtb = $script:Controls['apLog']
+    if (-not $rtb -or -not (Get-Command Add-HUOutputBlock -ErrorAction SilentlyContinue) -or -not (Get-Command Get-HUBrush -ErrorAction SilentlyContinue)) { Write-APLog "Ordner: $Pfad"; return }
+    $rtb.IsDocumentEnabled = $true
+    $p = New-Object System.Windows.Documents.Paragraph
+    $p.Margin = [System.Windows.Thickness]::new(0)
+    $r = New-Object System.Windows.Documents.Run('Ordner: ')
+    $r.Foreground = Get-HUBrush '#CCCCCC' 'Fg'
+    [void]$p.Inlines.Add($r)
+    $h = New-Object System.Windows.Documents.Hyperlink
+    [void]$h.Inlines.Add($Pfad)
+    $h.Foreground = Get-HUBrush '#90CAF9' 'Fg'; $h.Tag = $Pfad; $h.ToolTip = 'Ordner im Explorer oeffnen'
+    $h.Add_Click({ try { Start-Process explorer.exe -ArgumentList "`"$($this.Tag)`"" } catch { Write-APLog "Ordner: $($_.Exception.Message)" '#FFB74D' } })
+    [void]$p.Inlines.Add($h)
+    Add-HUOutputBlock $rtb $p 1500
+}
+# Neuester Paketordner des gewaehlten Tenants: aus dieser Sitzung, sonst der neueste Pakete_* im Zielordner und im App-Datenordner
+function Open-APPaketOrdner {
+    $t = Get-APEinTenant; if (-not $t) { Show-HUMessage 'Bitte oben einen Tenant waehlen.' -Icon Info; return }
+    $d = if ($script:APPaketOrdner.ContainsKey($t)) { "$($script:APPaketOrdner[$t])" } else { '' }
+    if (-not $d -or -not (Test-Path -LiteralPath $d)) {
+        $d = ''
+        $kand = @()
+        $z = Get-APPaketZiel $t
+        if ($z -and (Test-Path -LiteralPath $z)) { $kand += @(Get-ChildItem -LiteralPath $z -Directory -Filter 'Pakete_*' -ErrorAction SilentlyContinue) }
+        try {
+            $basis = Split-Path -Parent (Get-APProtokollDir $t)
+            $kand += @(Get-ChildItem -LiteralPath $basis -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory -Filter 'Pakete_*' -ErrorAction SilentlyContinue })
+        } catch { Write-APLog "Pakete-Ordner: $($_.Exception.Message)" '#FFB74D' }
+        $neu = @($kand | Where-Object { $_ } | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
+        if ($neu.Count) { $d = $neu[0].FullName }
+    }
+    if (-not $d) { Show-HUMessage "Fuer $(Get-APTenantName $t) gibt es noch keine Pakete fuer Eltern." -Icon Info; return }
+    try { Start-Process explorer.exe -ArgumentList "`"$d`"" } catch { Show-HUMessage "$($_.Exception.Message)" -Icon Warning }
 }
 
 function Set-APAusWecker([int]$Sekunden) {
@@ -1760,6 +1923,24 @@ function Initialize-HUAddonAutopilot {
     $c.apBtnAusSync.Add_Click({ Send-APAusSyncUI })
     $c.apBtnAusIntune.Add_Click({ Remove-APAusIntuneUI })
     $c.apBtnAusOrdner.Add_Click({ Open-APAusOrdner })
+    $c.apBtnAusPaketOrdner.Add_Click({ Open-APPaketOrdner })
+    $c.apBtnAusPaketZiel.Add_Click({ Set-APPaketZielUI })
+    $cmZiel = New-Object System.Windows.Controls.ContextMenu
+    $miZiel = New-Object System.Windows.Controls.MenuItem
+    $miZiel.Header = 'Standard verwenden (App-Datenordner)'
+    $miZiel.Add_Click({ Reset-APPaketZiel })
+    [void]$cmZiel.Items.Add($miZiel)
+    $c.apBtnAusPaketZiel.ContextMenu = $cmZiel
+    $cmPaket = New-Object System.Windows.Controls.ContextMenu
+    $miVorl = New-Object System.Windows.Controls.MenuItem
+    $miVorl.Header = 'Mailvorlage bearbeiten ...'
+    $miVorl.Add_Click({ Edit-APMailVorlage })
+    [void]$cmPaket.Items.Add($miVorl)
+    $miVorlStd = New-Object System.Windows.Controls.MenuItem
+    $miVorlStd.Header = 'Mailvorlage auf Standard zuruecksetzen ...'
+    $miVorlStd.Add_Click({ Reset-APMailVorlage })
+    [void]$cmPaket.Items.Add($miVorlStd)
+    $c.apBtnAusPaket.ContextMenu = $cmPaket
     $c.apBtnAusRechte.Add_Click({ Grant-APAusRechte })
     # beim Wechsel auf 'Aufnehmen' neu aufbauen (Archiv kann sich geaendert haben) - nur Ereignisse des Reiters selbst
     $c.apTabs.Add_SelectionChanged({ param($s, $e) if ($e.OriginalSource -eq $s) { Update-APKopf } })

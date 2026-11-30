@@ -1,5 +1,38 @@
 # Changelog – Zusatzmodul Autopilot
 
+## v0.5.7 – 30.11.2026 (mit HU-MultiTenant 2.6.26 Test)
+
+### 👪 Pakete für Eltern
+- **Ordner je Gerät zum Versenden:** Je Gerät ein Ordner `Nachname_Vorname_Seriennummer`, sortiert wie die Schulliste. Darin:
+  - `Mail an Eltern.eml`: fertiger Mail-Entwurf, das ZIP hängt schon dran. Doppelklick öffnet ihn im klassischen Outlook als neue Mail, dann Empfänger und Signatur einsetzen und senden.
+  - das ZIP mit Protokoll, Import-CSV und Hinweis für die Eltern.
+  - Vor- und Nachname kommen aus Entra, weil die Benutzernamen je Schule verschieden aufgebaut sind. Ist das Konto schon gelöscht, wird der Name aus dem Benutzernamen abgeleitet.
+- **Sammel-ZIP für den Kustoden:** `Kustode_<Schule>_<Datum>.zip` mit allen Geräteordnern und der Übersicht eines Laufs.
+- **Zielordner je Tenant:** Neuer Knopf "Ziel: ...". Er wählt den Ablageort, z. B. einen freigegebenen Ordner für den Kustoden. Ohne Auswahl bleibt alles im App-Datenordner, Rechtsklick stellt das wieder her.
+- **Mailvorlage änderbar:** Rechtsklick auf "Pakete für Eltern ..." öffnet die Mailvorlage des Tenants im Editor.
+  - Platzhalter wie `{Seriennummer}`, `{Geraet}`, `{Vorname}`, `{Zustand}`, `{Hash-Absatz}` und `{BitLocker-Absatz}` setzt die App ein.
+  - Absätze, die nicht zutreffen, fallen weg. Unbekannte Platzhalter meldet die Ausgabe.
+- **Texte mit Umlauten und ausgefüllten Werten:** Protokoll, Hinweis für die Eltern, Übergabe-Bestätigung und Mail mit Umlauten. Leere Angaben (z. B. ohne Gerätename) fallen weg, Datum im Format TT.MM.JJJJ.
+- **Text passt zum Gerät:** Ohne Hash im Archiv verweisen Hinweis und Mail nicht mehr auf eine Import-CSV, die gar nicht im Paket liegt.
+  - Der Satz zum Zustand (wird zurückgesetzt, ist zurückgesetzt, Daten bleiben) steht nur, wenn der Vorgang ihn belegt.
+  - Bei einem unfertigen Vorgang bleibt der Text neutral und die Ausgabe nennt die Seriennummer.
+- **BitLocker-Schlüssel im Paket:** Ist der Wiederherstellungsschlüssel lesbar, steht er im Hinweis für die Eltern im ZIP. Das hilft, wenn ein Gerät mit offenem Wipe bei der Familie steht und beim Start den Schlüssel verlangt.
+  - Gelesen wird beim Erstellen der Pakete im Hintergrund.
+  - Der Schlüssel steht nie im Mailtext, im Protokoll, in der Übersicht oder in der Ausgabe. Die Übersicht hat eine Spalte BitLocker (ja/nein).
+  - Fehlt das Recht, entstehen die Pakete ohne Schlüssel und die Ausgabe nennt das fehlende Recht.
+- **Ordner als Link und Knopf Pakete-Ordner:** Die Ausgabe zeigt den neuen Ordner zum Anklicken. Der Knopf öffnet den neuesten Paketordner des gewählten Tenants, auch nach einem Neustart.
+
+### 💾 Sicherung
+- **Pakete für Eltern nicht in der App-Sicherung:** Sie enthalten BitLocker-Schlüssel im Klartext. Protokolle, Hash-Archiv und Mailvorlage werden weiter gesichert.
+
+### ⚠️ Nach dem Update
+- **Recht BitlockerKey.Read.All:** Für den Schlüssel in den Paketen braucht die App-Registrierung dieses Recht (oben "Rechte erteilen ..."). Ohne das Recht entstehen die Pakete wie bisher, nur ohne Schlüssel.
+
+### 🚧 Grenzen
+- **Schlüssel nach dem Zurücksetzen:** Nach einem erledigten Wipe gilt der alte Schlüssel nicht mehr. Der Hinweis für die Eltern sagt das.
+- **Signatur:** Outlook fügt sie beim Öffnen des Entwurfs nicht selbst ein ("Einfügen, Signatur"). Geprüft nur im klassischen Outlook.
+- **Eigener Zielordner:** Dort gelten weder die Löschfrage nach 6 Monaten noch die App-Sicherung.
+
 ## v0.5.6 – 23.11.2026 (mit HU-MultiTenant 2.6.21)
 
 ### 🕒 Übersicht

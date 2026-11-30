@@ -25,7 +25,12 @@ Mitgeliefertes Modul für **HU-MultiTenant** (ab 2.5.4, Mindestversion laut `add
   - **Ausscheiden …** (Gerät kommt zurück, wird zurückgesetzt): Benutzer im Autopilot-Eintrag aufheben → Autopilot-Eintrag entfernen → in der Liste nachlesen, bis er weg ist (höchstens 15 Minuten) → erst dann **Wipe**. Sonst kein Wipe, „Erneut versuchen“. Höchstens 25 Geräte je Durchgang.
   - **Zurückziehen …** (Gerät bleibt bei der Familie, Daten bleiben): BitLocker-Wiederherstellungsschlüssel lesen (ohne Schlüssel kein Zurückziehen) → Autopilot-Eintrag entfernen (schlägt das fehl: kein Zurückziehen) → Retire. Danach öffnet sich die **Übergabe-Bestätigung mit Schlüssel zum Drucken** – sie wird nicht gespeichert.
   - **Nachverfolgung:** Art, Autopilot, Wipe/Zurückziehen (wartet auf Gerät, vermutlich ausgeführt …), Intune – automatisch alle 2 Minuten (2 Stunden), einmal automatisch **Sync nachschieben**, **Sync senden**, **Erneut versuchen …**, **Intune-Eintrag löschen …** (nur nach erledigtem Wipe; meist entfernt Intune das Gerät selbst).
-  - **Protokolle …:** je Gerät ein Ausscheidungsprotokoll (HTML) mit allen Schritten und dem Hardware-Hash sowie eine Import-CSV für die neue Schule. **Pakete für Eltern …:** je Gerät ein ZIP (Protokoll, Import-CSV, Hinweis für die Eltern) plus `Uebersicht.csv` und `Mailtext.txt` – ohne BitLocker-Schlüssel.
+  - **Protokolle …:** je Gerät ein Ausscheidungsprotokoll (HTML) mit allen Schritten und dem Hardware-Hash sowie eine Import-CSV für die neue Schule. **Pakete für Eltern …:** je Gerät ein Ordner `Nachname_Vorname_Seriennummer` (Namen aus Entra, sonst aus der UPN) mit
+    - `Mail an Eltern.eml`: Mail-Entwurf, das ZIP hängt schon dran. Doppelklick öffnet ihn im klassischen Outlook als neue Mail, Empfänger und Signatur einsetzen, senden.
+    - dem ZIP: Protokoll, Import-CSV (wenn ein Hash da ist) und Hinweis für die Eltern. Ist der BitLocker-Wiederherstellungsschlüssel lesbar, steht er im Hinweis, nie im Mailtext, im Protokoll oder in der Übersicht.
+    - Dazu `Uebersicht.csv` und eine Sammel-ZIP `Kustode_<Schule>_<Datum>.zip` mit allen Geräteordnern des Laufs.
+    - **Ziel: …** wählt je Tenant den Ablageort, z. B. einen freigegebenen Ordner für den Kustoden (Rechtsklick: Standard). **Pakete-Ordner** öffnet den neuesten Ordner, die Ausgabe zeigt ihn als Link.
+    - Rechtsklick auf **Pakete für Eltern …:** Mailvorlage je Tenant bearbeiten (`Mailvorlage_<Tenant>.txt`, Platzhalter wie `{Seriennummer}`, `{Geraet}`, `{Zustand}`).
 
 **Hinweise aus dem Test:** Ein Gerät im Energiesparmodus holt den Wipe erst nach dem Aufwecken ab. Nach dem Zurücksetzen kann der Bildschirm schwarz bleiben (Startton hörbar) – Deckel zu/auf hilft. Geräte, die bei der Familie bleiben, nie wipen, solange sie nicht vor Ort sind.
 
@@ -41,15 +46,18 @@ Mitgeliefertes Modul für **HU-MultiTenant** (ab 2.5.4, Mindestversion laut `add
 | Aufnehmen: Gruppenmitgliedschaft der Geräte | Device.Read.All |
 | Ausscheiden/Zurückziehen: Wipe, Retire, Sync | DeviceManagementManagedDevices.PrivilegedOperations.All |
 | Ausscheiden: Intune-Eintrag löschen | DeviceManagementManagedDevices.ReadWrite.All |
-| Zurückziehen: BitLocker-Wiederherstellungsschlüssel (jeder Abruf steht im Entra-Überwachungsprotokoll) | BitlockerKey.Read.All |
+| Zurückziehen und Pakete für Eltern: BitLocker-Wiederherstellungsschlüssel (jeder Abruf steht im Entra-Überwachungsprotokoll) | BitlockerKey.Read.All |
 
 Eine von der App angelegte Gruppe löscht die App nicht (dafür bräuchte sie Group.ReadWrite.All) – das geht im Entra-Portal. Profilstatus und Wartungsergebnisse kommen aus Microsoft Graph **beta**. Hash anfordern setzt Lizenzen voraus, die Remediations erlauben (z. B. A3/A5).
 
 ## Daten und Datenschutz
-Alles liegt nur lokal im Datenordner des Moduls (`Get-HUAddonDataDir 'Autopilot'`, `%APPDATA%\HU-MultiTenant\AddonData\Autopilot\`) und wird mit der App-Sicherung gesichert:
+Alles liegt nur lokal im Datenordner des Moduls (`Get-HUAddonDataDir 'Autopilot'`, `%APPDATA%\HU-MultiTenant\AddonData\Autopilot\`) und wird mit der App-Sicherung gesichert, außer den Paketen für Eltern:
 - `HashArchiv_<Tenant>.dat`, `Ausscheiden_<Tenant>.dat` – verschlüsselt (DPAPI, nur dieser Windows-Benutzer). Auf einen anderen PC nur über die App-Sicherung.
-- `Ausscheiden\<Tenant>\<Datum>\` – Protokolle, Import-CSV, Eltern-Pakete (personenbezogen). **Nach 6 Monaten** fragt die App beim Start, ob sie gelöscht werden sollen (nie automatisch).
-- Benutzer aus Hash-Dateien werden nicht gespeichert. BitLocker-Schlüssel stehen nur auf der Übergabe zum Drucken (temporär, nach 10 Minuten bzw. beim nächsten Start gelöscht).
+- `Ausscheiden\<Tenant>\<Datum>\` – Protokolle, Import-CSV (personenbezogen). **Nach 6 Monaten** fragt die App beim Start, ob sie gelöscht werden sollen (nie automatisch).
+- `Ausscheiden\<Tenant>\<Datum>\Pakete_<Zeit>\` – Pakete für Eltern, wenn kein eigener Zielordner gewählt ist. Sie enthalten BitLocker-Schlüssel im Klartext (ZIP und Mail-Entwurf) und gehen deshalb **nicht** in die App-Sicherung. Die Löschfrage nach 6 Monaten gilt auch für sie.
+- Ein eigener Zielordner (**Ziel: …**) liegt außerhalb der App: Dort gilt weder die Löschfrage nach 6 Monaten noch die App-Sicherung. Aufräumen ist dann Sache der Schule.
+- `Mailvorlage_<Tenant>.txt` – eigene Mailvorlage, wird gesichert.
+- Benutzer aus Hash-Dateien werden nicht gespeichert. Vor- und Nachname für die Ordnernamen werden beim Erstellen der Pakete aus Entra gelesen und nicht im Vorgang gespeichert. BitLocker-Schlüssel stehen auf der Übergabe zum Drucken (temporär, nach 10 Minuten bzw. beim nächsten Start gelöscht) und, wenn lesbar, in den Paketen für Eltern.
 
 ## Installation
 Kommt ab **HU-MultiTenant 2.5.4** mit dem Programm (`Modules\Autopilot\`) und wird mit jedem App-Update aktualisiert – kein Token, keine eigene Signatur. Abschalten: in `Config\settings.json` `"modulesOff": ["Autopilot"]`. Zum Entwickeln lädt eine Fassung in `AddonsDev\Autopilot\` ohne Signatur und ersetzt die mitgelieferte.

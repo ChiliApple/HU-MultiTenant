@@ -284,7 +284,11 @@
                                 <Button x:Name="apBtnAusIntune" Content="Intune-Eintrag loeschen ..." Background="#B85C00" Style="{StaticResource DarkButton}" Margin="0,0,8,0"
                                         ToolTip="Fuer markierte Vorgaenge mit erledigtem Wipe den Intune-Eintrag loeschen (Entra-Objekt bleibt)"/>
                                 <Button x:Name="apBtnAusPaket" Content="Pakete fuer Eltern ..." Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11" Margin="0,0,8,0"
-                                        ToolTip="Fuer markierte Vorgaenge je Geraet ein ZIP (Protokoll, Import-CSV fuer die neue Schule, Hinweis fuer die Eltern) plus Uebersicht und Mailtext - ohne BitLocker-Schluessel"/>
+                                        ToolTip="Fuer markierte Vorgaenge je Geraet einen Ordner Nachname_Vorname_Seriennummer mit Mail-Entwurf (Doppelklick oeffnet ihn in Outlook, ZIP angehaengt) und ZIP (Protokoll, Import-CSV, Hinweis fuer die Eltern mit BitLocker-Schluessel, wenn lesbar). Dazu Uebersicht und Sammel-ZIP fuer den Kustoden."/>
+                                <Button x:Name="apBtnAusPaketZiel" Content="Ziel: Standard" Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11" Margin="0,0,8,0" MaxWidth="180"
+                                        ToolTip="Zielordner fuer Pakete fuer Eltern dieses Tenants waehlen (Rechtsklick: Standard verwenden)"/>
+                                <Button x:Name="apBtnAusPaketOrdner" Content="Pakete-Ordner" Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11" Margin="0,0,8,0"
+                                        ToolTip="Neuesten Ordner mit Paketen fuer Eltern des gewaehlten Tenants oeffnen"/>
                                 <Button x:Name="apBtnAusOrdner" Content="Protokolle ..." Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11"
                                         ToolTip="Ordner mit Ausscheidungsprotokollen und Import-CSV oeffnen"/>
                             </StackPanel>
