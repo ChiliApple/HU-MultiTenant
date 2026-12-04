@@ -40,7 +40,8 @@ function Read-GitHubToken {
 }
 function Save-GitHubTokenFromPrompt([string]$File, [string]$Message) {
     $c = $null
-    try { $c = Get-Credential -UserName 'github' -Message $Message } catch { $c = $null }
+    # eigenes Fenster statt Get-Credential (unter PowerShell 7 Konsolenabfrage in der versteckten Konsole, die App hing)
+    try { $c = Read-HUSecret -Title 'GitHub-Token' -Message $Message -UserName 'github' -Label 'Token (wird nicht angezeigt)' } catch { Write-HULogError "Token-Abfrage fehlgeschlagen: $($_.Exception.Message)"; $c = $null }
     if (-not $c -or -not $c.GetNetworkCredential().Password.Trim()) { Write-HULogWarn 'Kein Token eingegeben'; return $false }
     try {
         $d = Split-Path $File -Parent

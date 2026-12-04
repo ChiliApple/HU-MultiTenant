@@ -46,6 +46,19 @@ AfterAll {
     if ($script:Tmp -and (Test-Path -LiteralPath $script:Tmp)) { Remove-Item -LiteralPath $script:Tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+Describe 'Hilfetexte brechen um (GUI-Standard)' {
+    It 'ToolTip-Stil im Theme: Hoechstbreite 520 bis 640 und Textvorlage mit Umbruch' {
+        $m = [regex]::Match($script:ThemeInner, '(?s)<Style TargetType="ToolTip">(.*?)</Style>')
+        $m.Success | Should -BeTrue
+        $mw = [regex]::Match($m.Groups[1].Value, 'Property="MaxWidth" Value="(\d+)"')
+        $mw.Success | Should -BeTrue -Because 'sonst laufen lange Hilfetexte ueber den ganzen Bildschirm'
+        [int]$mw.Groups[1].Value | Should -BeGreaterOrEqual 520
+        [int]$mw.Groups[1].Value | Should -BeLessOrEqual 640
+        $m.Groups[1].Value | Should -Match 'DataType="\{x:Type sys:String\}"'
+        $m.Groups[1].Value | Should -Match 'TextWrapping="Wrap"'
+    }
+}
+
 Describe 'Schema-Dateien Themes\*.json' {
     It 'dark.json und light.json sind gueltig, ids passen zu den Dateinamen' {
         foreach ($id in 'dark', 'light') {

@@ -1,5 +1,43 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.27 (Testversion)
+
+### 🔄 Update
+- **Update bleibt nicht mehr stehen:** Antwortet GitHub beim Herunterladen nicht, bricht der Versuch nach einer Minute ab und wird wiederholt. Stockt eine Datei mitten im Download, dauert ein Versuch höchstens wenige Minuten. Bisher konnte das Update-Fenster bei einer Datei stundenlang warten.
+- **Abbruch ohne lange Wartezeit:** Lässt sich eine Datei auch nach mehreren Versuchen nicht laden, endet das Update mit einer Meldung, ohne die übrigen Dateien noch abzuwarten. Die bisherige Version bleibt unverändert.
+- **Signieren hängt nicht mehr:** Fehlt der GitHub-Token zum Signieren oder Freigeben, fragt die App in einem eigenen Fenster danach, ebenso beim Lese-Token ("GitHub-Token" im Menü von Update). Unter PowerShell 7 lief die Abfrage bisher unsichtbar in der versteckten Konsole, und die App reagierte nicht mehr.
+
+### 🛡️ Sicherheitskatalog
+- **"So behebst du es" auf aktuellem Stand:** 34 Anleitungen gegen Microsoft Learn geprüft, fünf ergänzt.
+  - Temporary Access Pass: Hinweis, dass die Methode vorher aktiviert sein muss.
+  - Lizenzen für Privileged Identity Management: auch Mitglieder und Besitzer von Gruppen zählen.
+  - SMS und Sprachanruf: interne Gäste verlieren sie schon am 1. Februar 2027.
+  - Überwachungsprotokoll: zusätzlicher Link mit Menüpfad und Filtern.
+  - Nicht mehr unterstützte Windows-Versionen: Windows 10 LTSB 2016 ergänzt, Windows Server 2016 und Windows 10 LTSC 2021 enden am 12.01.2027.
+
+### 💻 Modul Autopilot 0.5.8
+- **Gruppenprüfung beim Aufnehmen genauer:** Gruppen mit `-or` (z. B. Tag oder ein anderes Attribut) gelten jetzt als "fängt diesen Tag". Kein unnötiges "Gruppe anlegen" und keine falsche Warnung beim Import mehr. Regeln mit `and`, `not` oder `all` bleiben "nicht eindeutig".
+
+## v2.6.26 (Testversion)
+
+### 🪟 Oberfläche
+- **Hilfetexte brechen um:** Lange Hilfetexte laufen nicht mehr über den ganzen Bildschirm, sondern brechen nach etwa einem Drittel der Bildschirmbreite um. Gilt für alle Fenster und Zusatzmodule.
+
+### 💻 Modul Autopilot 0.5.7
+- **Tenant-Auswahl einheitlich:** überall Haken wie im Rest der App, kein Dropdown mehr. Aufnehmen, Ausscheiden und Hash-Archiv arbeiten mit genau einem angehakten Tenant, sonst steht dort ein Hinweis.
+- **Pakete für Eltern zum Versenden:** je Gerät ein Ordner `Nachname_Vorname_Seriennummer` mit fertigem Mail-Entwurf (ZIP angehängt, Doppelklick öffnet ihn in Outlook) und dem ZIP. Dazu eine Sammel-ZIP für den Kustoden.
+- **Zielordner je Tenant und änderbare Mailvorlage:** Knopf "Ziel: ..." für den Ablageort, Rechtsklick auf "Pakete für Eltern ..." für die Mailvorlage mit Platzhaltern.
+- **Umlaute und ausgefüllte Werte:** in Protokoll, Hinweis für die Eltern, Übergabe-Bestätigung und Mail. Ohne Hash kein Verweis mehr auf eine Import-CSV, die nicht im Paket liegt.
+- **BitLocker-Schlüssel im Paket:** Ist er lesbar, steht er im Hinweis für die Eltern im ZIP, nie im Mailtext, im Protokoll oder in der Übersicht. Ohne Recht entstehen die Pakete ohne Schlüssel, die Ausgabe nennt das fehlende Recht.
+- **Ordner als Link und Knopf Pakete-Ordner:** öffnet den neuesten Paketordner des gewählten Tenants.
+- **Aufnehmen, Rückfrage beim Import ehrlicher:** Ohne sichere Gruppe heißt es nicht mehr pauschal "KEIN Autopilot-Profil", sondern nur, was feststeht. Bei zwei sicheren Gruppen zählt die mit Profil.
+
+### 💾 App-Sicherung
+- **Pakete für Eltern werden nicht mehr gesichert:** Sie enthalten BitLocker-Schlüssel im Klartext. Alles andere aus den Zusatzmodulen bleibt in der Sicherung.
+
+### ⚠️ Nach dem Update
+- **Recht BitlockerKey.Read.All** für den Schlüssel in den Paketen (Reiter Autopilot, "Rechte erteilen ...").
+
 ## v2.6.25 (Testversion)
 
 ### 🪟 WIN-Updates

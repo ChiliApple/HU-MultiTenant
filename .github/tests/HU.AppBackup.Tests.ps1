@@ -143,6 +143,23 @@ Describe 'App-Sicherung: Inhalt, Sichern, Wiederherstellen' {
             foreach ($bad in 'appdata/WinUpdates-Vorlagen/x.ps1', 'appdata/WinUpdates-Vorlagen/sub/x.json', 'appdata/WinUpdates-Andere/x.json') { Resolve-HUAppBackupTarget $bad $E.App $d '' | Should -BeNullOrEmpty -Because $bad }
         } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
     }
+    It 'Zusatzmodul-Daten: Pakete fuer Eltern (Autopilot) werden nicht gesichert, Protokolle schon' {
+        $d = Join-Path ([IO.Path]::GetTempPath()) ("HU-ABP-" + [guid]::NewGuid().ToString('N'))
+        try {
+            $tag = Join-Path $d 'AddonData/Autopilot/Ausscheiden/T1/2026-11-30'
+            New-Item -ItemType Directory -Path (Join-Path $tag 'Pakete_0723/Muster_Max_TEST0001') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $tag 'TEST0001_Ausscheidungsprotokoll.html') -Value 'p'
+            Set-Content -LiteralPath (Join-Path $tag 'Pakete_0723/Uebersicht.csv') -Value 'u'
+            Set-Content -LiteralPath (Join-Path $tag 'Pakete_0723/Muster_Max_TEST0001/TEST0001_Muster_Ausscheiden.zip') -Value 'z'
+            Set-Content -LiteralPath (Join-Path $d 'AddonData/Autopilot/HashArchiv_T1.dat') -Value 'a'
+            $n = @((Get-HUAppBackupSources -AppRoot $E.App -DataRoot $d).Name)
+            $n | Should -Contain 'appdata/AddonData/Autopilot/Ausscheiden/T1/2026-11-30/TEST0001_Ausscheidungsprotokoll.html'
+            $n | Should -Contain 'appdata/AddonData/Autopilot/HashArchiv_T1.dat'
+            @($n | Where-Object { $_ -like '*Pakete_*' }).Count | Should -Be 0
+            # Wiederherstellen aelterer Sicherungen mit Paketen bleibt erlaubt
+            Resolve-HUAppBackupTarget 'appdata/AddonData/Autopilot/Ausscheiden/T1/2026-11-30/Pakete_0723/Uebersicht.csv' $E.App $d '' | Should -Not -BeNullOrEmpty
+        } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+    }
     It 'Ziele: nur erlaubte Namen' {
         Resolve-HUAppBackupTarget 'config/settings.json' $E.App $E.Dat $E.Bk | Should -Not -BeNullOrEmpty
         foreach ($bad in 'config/../x.json', 'config/version.json', 'appdata/remote-marks.json', 'appdata/AddonData/../x', 'appdata/AddonData/1bad/x', 'backups/_Muster/x', 'C:/x', 'appdata/AddonData/K/a\b', 'config/app-icons/x.ps1') {

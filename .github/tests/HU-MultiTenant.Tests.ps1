@@ -218,6 +218,23 @@ Describe 'Update-Bibliothek' {
             (ConvertTo-HMMainBuildState $c @() $script:BsNow).AgeMin | Should -Be 5
         }
     }
+    It 'Update: jeder Web-Aufruf hat ein Zeitlimit (ohne -TimeoutSec haengt Pull unter 5.1 ewig)' {
+        $ohne = @()
+        foreach ($rel in @('Pull.ps1', 'Functions\Core-Update.ps1')) {
+            $tok = $null; $err = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:AppRoot $rel), [ref]$tok, [ref]$err)
+            $calls = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in @('Invoke-WebRequest', 'Invoke-RestMethod', 'iwr', 'irm') }, $true)
+            foreach ($c in $calls) {
+                $el = @($c.CommandElements)
+                $ix = -1
+                for ($k = 0; $k -lt $el.Count; $k++) { if ($el[$k] -is [System.Management.Automation.Language.CommandParameterAst] -and $el[$k].ParameterName -eq 'TimeoutSec') { $ix = $k } }
+                # fehlt oder 0 (= unendlich) -> melden
+                $wert = $(if ($ix -ge 0 -and $ix + 1 -lt $el.Count) { "$($el[$ix + 1].Extent.Text)" } else { '' })
+                if ($ix -lt 0 -or $wert -eq '0') { $ohne += '{0}:{1}' -f $rel, $c.Extent.StartLineNumber }
+            }
+        }
+        $ohne -join ', ' | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Alle Releases signieren und freigeben (2.6.23)' {

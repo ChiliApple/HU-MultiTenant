@@ -1,5 +1,62 @@
 # Changelog – Zusatzmodul Autopilot
 
+## v0.5.8 – 30.11.2026 (mit HU-MultiTenant 2.6.27 Test)
+
+### 🧩 Aufnehmen
+- **Gruppenprüfung genauer:** Eine Gruppe gilt jetzt als "fängt diesen Tag", wenn ihre Regel eine reine Oder-Verknüpfung ist und den Tag in `device.devicePhysicalIds -any (_ -eq "[OrderID]:Tag")` enthält, z. B. `... -or (device.extensionAttribute1 -eq "2025")`.
+  - Damit verschwinden bei solchen Gruppen das Orange, das Angebot "Gruppe anlegen" und die falsche Warnung beim Import. Rückfrage und Nachverfolgung kennen Gruppe und Profil.
+  - Geprüft wird mit einer festen Grammatik: Nur was ganz aus bekannten, unschädlichen Teilen besteht, gilt als sicher. `and`, `not` und `all` (mit oder ohne Bindestrich), unbekannte Wörter und Zeichen ergeben "nicht eindeutig".
+  - Die als sicher eingestuften Schreibweisen sind gegen die Prüffunktion von Entra gegengeprüft.
+  - Behebt auch die Grenzen aus 0.5.7: Regeln mit `not` am Anfang, `-all` oder `and` ohne Bindestrich gelten nicht mehr als sicher.
+
+## v0.5.7 – 30.11.2026 (mit HU-MultiTenant 2.6.26 Test)
+
+### 🎛️ Tenant-Auswahl
+- **Überall Haken, wie im Rest der App:** Das Dropdown für Aufnehmen, Ausscheiden und Hash-Archiv ist weg, der Kopf wechselt nicht mehr je Reiter.
+  - Übersicht und Tags & Gruppen lesen einen oder mehrere angehakte Tenants.
+  - Aufnehmen, Ausscheiden und Hash-Archiv arbeiten mit genau einem angehakten Tenant. Sind keiner oder mehrere angehakt, zeigen sie statt des Inhalts einen Hinweis. Die App nimmt nie einfach den ersten von mehreren.
+  - Ändert man die Haken, werden alle Reiter neu aufgebaut, damit keine Markierung aus einem anderen Tenant stehen bleibt.
+- **Kein Speichern im falschen Tenant:** Wechselt man den Tenant, während "Hashes abholen" oder das Laden in Aufnehmen noch läuft, landen die Ergebnisse jetzt sicher beim Tenant, für den sie geholt wurden. Das automatische Neuladen nach "Rechte erteilen" läuft nur, wenn noch derselbe Tenant angehakt ist.
+
+### 👪 Pakete für Eltern
+- **Ordner je Gerät zum Versenden:** Je Gerät ein Ordner `Nachname_Vorname_Seriennummer`, sortiert wie die Schulliste. Darin:
+  - `Mail an Eltern.eml`: fertiger Mail-Entwurf, das ZIP hängt schon dran. Doppelklick öffnet ihn im klassischen Outlook als neue Mail, dann Empfänger und Signatur einsetzen und senden.
+  - das ZIP mit Protokoll, Import-CSV und Hinweis für die Eltern.
+  - Vor- und Nachname kommen aus Entra, weil die Benutzernamen je Schule verschieden aufgebaut sind. Ist das Konto schon gelöscht, wird der Name aus dem Benutzernamen abgeleitet.
+  - Das ZIP heißt `<Seriennummer>_<Nachname>_Ausscheiden.zip`, ohne bekannten Benutzer nur `<Seriennummer>_Ausscheiden.zip`. Der Ordner heißt dann `ohne-Benutzer_<Seriennummer>`.
+- **Sammel-ZIP für den Kustoden:** `Kustode_<Schule>_<Datum>_<Uhrzeit>.zip` mit allen Geräteordnern und der Übersicht eines Laufs.
+- **Zielordner je Tenant:** Neuer Knopf "Ziel: ...". Er wählt den Ablageort, z. B. einen freigegebenen Ordner für den Kustoden. Ohne Auswahl bleibt alles im App-Datenordner, Rechtsklick stellt das wieder her.
+- **Mailvorlage änderbar:** Rechtsklick auf "Pakete für Eltern ..." öffnet die Mailvorlage des Tenants im Editor.
+  - Platzhalter wie `{Seriennummer}`, `{Geraet}`, `{Vorname}`, `{Zustand}`, `{Hash-Absatz}` und `{BitLocker-Absatz}` setzt die App ein.
+  - Absätze, die nicht zutreffen, fallen weg. Unbekannte Platzhalter meldet die Ausgabe.
+- **Texte mit Umlauten und ausgefüllten Werten:** Protokoll, Hinweis für die Eltern, Übergabe-Bestätigung und Mail mit Umlauten. Leere Angaben (z. B. ohne Gerätename) fallen weg, Datum im Format TT.MM.JJJJ.
+- **Text passt zum Gerät:** Ohne Hash im Archiv verweisen Hinweis und Mail nicht mehr auf eine Import-CSV, die gar nicht im Paket liegt.
+  - Der Satz zum Zustand (wird zurückgesetzt, ist zurückgesetzt, Daten bleiben) steht nur, wenn der Vorgang ihn belegt.
+  - Bei einem unfertigen Vorgang bleibt der Text neutral und die Ausgabe nennt die Seriennummer.
+- **BitLocker-Schlüssel im Paket:** Ist der Wiederherstellungsschlüssel lesbar, steht er im Hinweis für die Eltern im ZIP. Das hilft, wenn ein Gerät mit offenem Wipe bei der Familie steht und beim Start den Schlüssel verlangt.
+  - Gelesen wird beim Erstellen der Pakete im Hintergrund.
+  - Der Schlüssel steht nie im Mailtext, im Protokoll, in der Übersicht oder in der Ausgabe. Die Übersicht hat eine Spalte BitLocker (ja/nein).
+  - Fehlt das Recht, entstehen die Pakete ohne Schlüssel und die Ausgabe nennt das fehlende Recht.
+- **Ordner als Link und Knopf Pakete-Ordner:** Die Ausgabe zeigt den neuen Ordner zum Anklicken. Der Knopf öffnet den neuesten Paketordner des gewählten Tenants, auch nach einem Neustart.
+
+### 🧩 Aufnehmen
+- **Rückfrage beim Import ehrlicher:** Ohne sichere Gruppe sagt sie nur, was feststeht. Ohne jeden Treffer gibt es kein Profil, bei Gruppen mit nicht eindeutiger Regel (z. B. mit `-or`) ist es offen. Bisher hieß es immer "die Geräte bekommen KEIN Autopilot-Profil".
+- **Zwei sichere Gruppen:** Es zählt die mit Autopilot-Profil, ein reiner Ausschluss zählt dabei nicht als Profil.
+- **Angelegte Gruppe löschen ...** gibt es nur für die von der App angelegte Gruppe des gewählten Tags mit unveränderter Regel.
+- **Anzeige:** "fängt diesen Tag" statt "Regel -eq", "Regel nicht eindeutig - bitte prüfen" statt "zusammengesetzte Regel".
+
+### 💾 Sicherung
+- **Pakete für Eltern nicht in der App-Sicherung:** Sie enthalten BitLocker-Schlüssel im Klartext. Protokolle, Hash-Archiv und Mailvorlage werden weiter gesichert.
+
+### ⚠️ Nach dem Update
+- **Recht BitlockerKey.Read.All:** Für den Schlüssel in den Paketen braucht die App-Registrierung dieses Recht (oben "Rechte erteilen ..."). Ohne das Recht entstehen die Pakete wie bisher, nur ohne Schlüssel.
+
+### 🚧 Grenzen
+- **Gruppenprüfung beim Aufnehmen wie bisher:** Gruppen mit `-or` gelten weiter als nicht eindeutig, auch wenn sie den Tag sicher fangen. Umgekehrt gelten seltene Regeln mit `not` oder `-not` am Anfang, mit `-all` oder mit `and` ohne Bindestrich innerhalb von `-any` noch als sicher, solche Regeln bitte selbst prüfen. Die genauere Prüfung folgt in einer nächsten Version.
+- **Schlüssel nach dem Zurücksetzen:** Nach einem erledigten Wipe gilt der alte Schlüssel nicht mehr. Der Hinweis für die Eltern sagt das.
+- **Signatur:** Outlook fügt sie beim Öffnen des Entwurfs nicht selbst ein ("Einfügen, Signatur"). Geprüft nur im klassischen Outlook.
+- **Eigener Zielordner:** Dort gelten weder die Löschfrage nach 6 Monaten noch die App-Sicherung.
+
 ## v0.5.6 – 23.11.2026 (mit HU-MultiTenant 2.6.21)
 
 ### 🕒 Übersicht
