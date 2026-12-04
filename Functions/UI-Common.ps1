@@ -757,7 +757,7 @@ function Read-HUSecret {
     <StackPanel Margin="18">
         <TextBlock x:Name="lblMsg" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,0,0,10"/>
         <TextBlock x:Name="lblPw" Style="{StaticResource FieldLabel}" Margin="0,0,0,3"/>
-        <PasswordBox x:Name="pwd" Height="28" Background="#2D2D2D" Foreground="White" BorderBrush="#3E3E42" Padding="6,3" ToolTip="Wird nicht angezeigt und verschluesselt nur fuer deinen Windows-Benutzer gespeichert"/>
+        <PasswordBox x:Name="pwd" Height="28" Style="{StaticResource DarkPasswordBox}" ToolTip="Wird nicht angezeigt und verschluesselt nur fuer deinen Windows-Benutzer gespeichert"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button x:Name="btnOk" Content="Speichern" Width="100" Background="#4CAF50" Style="{StaticResource DarkButton}" IsDefault="True" Margin="0,0,8,0" ToolTip="Eingabe uebernehmen"/>
             <Button x:Name="btnCancel" Content="Abbrechen" Width="100" Background="#555555" Style="{StaticResource DarkButton}" IsCancel="True" ToolTip="Nichts speichern"/>

@@ -4,7 +4,7 @@
 BeforeAll {
     $script:Root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
     $script:Dateien = @(Get-ChildItem -LiteralPath $script:Root -Recurse -Include '*.ps1', '*.psm1' -File |
-            Where-Object { $_.FullName -notmatch '\\\.github\\' -and $_.FullName -notmatch '\\(Tools|Templates|Extensions|skills)\\' -and $_.Name -ne 'Pull.ps1' })
+            Where-Object { $rel = $_.FullName.Substring("$($script:Root)".Length).TrimStart('\'); $rel -notmatch '^(\.github|Tools|Templates|Extensions|skills)\\' -and $_.Name -ne 'Pull.ps1' })
     function script:Get-Befehle([string]$Pfad, [string[]]$Namen) {
         $tok = $null; $err = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($Pfad, [ref]$tok, [ref]$err)
