@@ -744,6 +744,50 @@ function Read-HUNameDescription {
     return [pscustomobject]@{ Name = $c.txtName.Text.Trim(); Description = ($c.txtDesc.Text -replace '\s+', ' ').Trim() }
 }
 
+# Geheimnis abfragen (Token, Kennwort) im eigenen Fenster statt Get-Credential: unter PowerShell 7 ist Get-Credential eine
+# Konsolenabfrage, und die Konsole der App ist versteckt - die App wartete dann unsichtbar (2.6.27). Rueckgabe PSCredential oder $null.
+function Read-HUSecret {
+    param([string]$Title = 'HU-MultiTenant', [string]$Message = '', [string]$UserName = 'github', [string]$Label = 'Token', $Owner = $null)
+    $x = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="560" MinWidth="560" SizeToContent="Height" WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip" Background="#1E1E1E" ShowInTaskbar="True" Topmost="True">
+    <Window.Resources>
+        <!--HU:THEME-->
+    </Window.Resources>
+    <StackPanel Margin="18">
+        <TextBlock x:Name="lblMsg" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+        <TextBlock x:Name="lblPw" Style="{StaticResource FieldLabel}" Margin="0,0,0,3"/>
+        <PasswordBox x:Name="pwd" Height="28" Background="#2D2D2D" Foreground="White" BorderBrush="#3E3E42" Padding="6,3" ToolTip="Wird nicht angezeigt und verschluesselt nur fuer deinen Windows-Benutzer gespeichert"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button x:Name="btnOk" Content="Speichern" Width="100" Background="#4CAF50" Style="{StaticResource DarkButton}" IsDefault="True" Margin="0,0,8,0" ToolTip="Eingabe uebernehmen"/>
+            <Button x:Name="btnCancel" Content="Abbrechen" Width="100" Background="#555555" Style="{StaticResource DarkButton}" IsCancel="True" ToolTip="Nichts speichern"/>
+        </StackPanel>
+    </StackPanel>
+</Window>
+'@
+    $theme = Get-HUXaml 'Theme'
+    $m = [regex]::Match($theme, '(?s)<ResourceDictionary[^>]*>(.*)</ResourceDictionary>')
+    $d = New-HUWindow -XamlText ($x.Replace('<!--HU:THEME-->', $m.Groups[1].Value))
+    $w = $d.Window; $c = $d.C
+    $w.Title = $Title
+    $own = if ($Owner) { $Owner } elseif ($script:Window) { $script:Window } else { $null }
+    if ($own) { try { $w.Owner = $own } catch { } }
+    $c.lblMsg.Text = $Message
+    if (-not $Message) { $c.lblMsg.Visibility = 'Collapsed' }
+    $c.lblPw.Text = $Label
+    $state = @{ Ok = $false }
+    $c.btnOk.Add_Click({
+            if (-not $c.pwd.SecurePassword.Length) { Show-HUMessage "Bitte $Label eingeben." -Icon Info -Owner $w; return }
+            $state.Ok = $true; $w.Close()
+        })
+    $w.Add_ContentRendered({ [void]$c.pwd.Focus() })
+    [void]$w.ShowDialog()
+    if (-not $state.Ok) { return $null }
+    $sec = $c.pwd.SecurePassword.Copy()
+    $c.pwd.Clear()
+    return (New-Object System.Management.Automation.PSCredential -ArgumentList $UserName, $sec)
+}
+
 # Hauptfenster nach vorne holen (z. B. wenn die Windows Sandbox davor liegt), damit Rueckfragen sichtbar sind
 function Show-HUWindowFront($Window = $null) {
     $w = if ($Window) { $Window } else { $script:Window }

@@ -5,6 +5,7 @@
 ### 🔄 Update
 - **Update bleibt nicht mehr stehen:** Antwortet GitHub beim Herunterladen nicht, bricht der Versuch nach einer Minute ab und wird wiederholt. Stockt eine Datei mitten im Download, dauert ein Versuch höchstens wenige Minuten. Bisher konnte das Update-Fenster bei einer Datei stundenlang warten.
 - **Abbruch ohne lange Wartezeit:** Lässt sich eine Datei auch nach mehreren Versuchen nicht laden, endet das Update mit einer Meldung, ohne die übrigen Dateien noch abzuwarten. Die bisherige Version bleibt unverändert.
+- **Signieren hängt nicht mehr:** Fehlt der GitHub-Token zum Signieren oder Freigeben, fragt die App in einem eigenen Fenster danach. Unter PowerShell 7 lief die Abfrage bisher unsichtbar in der versteckten Konsole, und die App reagierte nicht mehr.
 
 ### 🛡️ Sicherheitskatalog
 - **"So behebst du es" auf aktuellem Stand:** 34 Anleitungen gegen Microsoft Learn geprüft, fünf ergänzt.
