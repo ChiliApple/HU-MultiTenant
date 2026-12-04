@@ -279,7 +279,7 @@ $ref = $null; $rel = $null; $manifest = $null; $verified = 'ohne Pruefsumme'; $n
 for ($attempt = 1; $attempt -le 3 -and -not $ref; $attempt++) {
     try {
         if ($useBranch) {
-            $r = Invoke-RestMethod "https://api.github.com/repos/$Owner/$Repo/git/refs/heads/$Branch" -Headers (New-GHHeaders 'application/vnd.github.v3+json') -UseBasicParsing
+            $r = Invoke-RestMethod "https://api.github.com/repos/$Owner/$Repo/git/refs/heads/$Branch" -Headers (New-GHHeaders 'application/vnd.github.v3+json') -UseBasicParsing -TimeoutSec 30
             $ref = "$($r.object.sha)"
         } else {
             $list = @(Get-HMReleases $Owner $Repo $Token)
@@ -292,7 +292,7 @@ for ($attempt = 1; $attempt -le 3 -and -not $ref; $attempt++) {
                 if (-not $rel) { Stop-HMPull "Kein $(if ($cfg.RequireSignature) { 'signiertes ' })Release im Kanal $(if ($Channel -eq 'Test') { 'Test' } else { 'Stabil' }) gefunden ($Owner/$Repo)." }
             }
             # Tag -> Commit (funktioniert auch bei annotierten Tags)
-            $cm = Invoke-RestMethod "https://api.github.com/repos/$Owner/$Repo/commits/$($rel.Tag)" -Headers (New-GHHeaders 'application/vnd.github.v3+json') -UseBasicParsing
+            $cm = Invoke-RestMethod "https://api.github.com/repos/$Owner/$Repo/commits/$($rel.Tag)" -Headers (New-GHHeaders 'application/vnd.github.v3+json') -UseBasicParsing -TimeoutSec 30
             $ref = "$($cm.sha)"
         }
     } catch {
@@ -352,7 +352,7 @@ if (-not $useBranch) {
 Write-Host "Pruefung:   $verified" -ForegroundColor Gray
 
 # --- 3. Dateiliste
-try { $tree = Invoke-RestMethod "https://api.github.com/repos/$Owner/$Repo/git/trees/${ref}?recursive=1" -Headers (New-GHHeaders 'application/vnd.github.v3+json') -UseBasicParsing }
+try { $tree = Invoke-RestMethod "https://api.github.com/repos/$Owner/$Repo/git/trees/${ref}?recursive=1" -Headers (New-GHHeaders 'application/vnd.github.v3+json') -UseBasicParsing -TimeoutSec 30 }
 catch { Stop-HMPull "Dateiliste nicht lesbar: $($_.Exception.Message)" }
 $files = @($tree.tree | Where-Object { $_.type -eq 'blob' -and "$($_.path)" -notlike '.github/*' })
 if (-not $files.Count) { Stop-HMPull 'Repo-Inhalt leer' }
@@ -372,12 +372,14 @@ foreach ($f in $files) {
         try {
             $enc = (($f.path -split '/') | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
             # privat: Contents-API mit Token; oeffentlich: raw-CDN (kein API-Limit), jeweils per Commit-SHA -> nie veraltet
-            if ($Token) { Invoke-WebRequest "https://api.github.com/repos/$Owner/$Repo/contents/${enc}?ref=$ref" -Headers (New-GHHeaders 'application/vnd.github.v3.raw') -UseBasicParsing -OutFile $tmp }
-            else { Invoke-WebRequest "https://raw.githubusercontent.com/$Owner/$Repo/$ref/$enc" -Headers @{ 'User-Agent' = 'HU-MultiTenant-Pull' } -UseBasicParsing -OutFile $tmp }
+            # -TimeoutSec: ohne Zeitlimit wartet Invoke-WebRequest unter 5.1 ewig auf eine haengende Verbindung (Pull blieb stehen)
+            if ($Token) { Invoke-WebRequest "https://api.github.com/repos/$Owner/$Repo/contents/${enc}?ref=$ref" -Headers (New-GHHeaders 'application/vnd.github.v3.raw') -UseBasicParsing -TimeoutSec 60 -OutFile $tmp }
+            else { Invoke-WebRequest "https://raw.githubusercontent.com/$Owner/$Repo/$ref/$enc" -Headers @{ 'User-Agent' = 'HU-MultiTenant-Pull' } -UseBasicParsing -TimeoutSec 60 -OutFile $tmp }
             $done = $true
         } catch { $lastErr = $_.Exception.Message; Start-Sleep -Seconds 1 }
     }
-    if (-not $done) { Write-Host "FEHLER: $lastErr" -ForegroundColor Red; $fail++; continue }
+    # Eine Datei nicht ladbar: Update wird ohnehin abgebrochen - nicht noch alle uebrigen Dateien mit je 5 Versuchen abwarten
+    if (-not $done) { Write-Host "FEHLER: $lastErr" -ForegroundColor Red; Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; $fail++; break }
     if ($manifest) {
         $want = $manifest[$f.path]
         $have = Get-HMFileSha256 $tmp

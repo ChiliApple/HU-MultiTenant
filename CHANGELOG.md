@@ -2,6 +2,10 @@
 
 ## v2.6.27 (Testversion)
 
+### 🔄 Update
+- **Update bleibt nicht mehr stehen:** Antwortet GitHub beim Herunterladen nicht, bricht der Versuch nach einer Minute ab und wird wiederholt. Stockt eine Datei mitten im Download, dauert ein Versuch höchstens wenige Minuten. Bisher konnte das Update-Fenster bei einer Datei stundenlang warten.
+- **Abbruch ohne lange Wartezeit:** Lässt sich eine Datei auch nach mehreren Versuchen nicht laden, endet das Update mit einer Meldung, ohne die übrigen Dateien noch abzuwarten. Die bisherige Version bleibt unverändert.
+
 ### 💻 Modul Autopilot 0.5.8
 - **Gruppenprüfung beim Aufnehmen genauer:** Gruppen mit `-or` (z. B. Tag oder ein anderes Attribut) gelten jetzt als "fängt diesen Tag". Kein unnötiges "Gruppe anlegen" und keine falsche Warnung beim Import mehr. Regeln mit `and`, `not` oder `all` bleiben "nicht eindeutig".
 
