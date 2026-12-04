@@ -419,7 +419,7 @@
       "path": "Entra admin center > Entra ID > Roles & admins",
       "steps": [
         "Info-Regel: PIM braucht Entra ID P2 oder Entra ID Governance (P2 ist z. B. in Microsoft 365 E5/A5 enthalten); mit nur P1 ist PIM nicht verfuegbar.",
-        "Bei Kauf: Lizenzen fuer alle Benutzer mit berechtigten (eligible) oder zeitlich begrenzten Rollen bzw. Gruppenmitgliedschaften (PIM for Groups), fuer Genehmiger von Aktivierungen und fuer Access-Review-Pruefer einplanen.",
+        "Bei Kauf: Lizenzen fuer alle Benutzer mit berechtigten (eligible) oder zeitlich begrenzten Rollen bzw. Mitgliedschaften oder Besitz in Gruppen (PIM for Groups), fuer Genehmiger von Aktivierungen und fuer Access-Review-Pruefer einplanen.",
         "Ersatz mit P1: Entra ID > Roles & admins > Rolle (z. B. Global Administrator) anklicken > Assignments und die Zuweisungen regelmaessig pruefen.",
         "Zum Dokumentieren: Roles & admins > All roles > \"Download assignments\" (CSV aller aktiven Zuweisungen); je Benutzer unter Users > Benutzer > Assigned roles (direkt oder ueber Gruppe)."
       ],
@@ -1765,7 +1765,7 @@
       "path": "Domaenencontroller > Active Directory-Benutzer und -Computer > Computer (Spalte Betriebssystem)",
       "steps": [
         "Computerkonten mit Betriebssystem und letzter Anmeldung auflisten (PowerShell am DC): Get-ADComputer -Filter {Enabled -eq $true} -Properties OperatingSystem,OperatingSystemVersion,LastLogonDate | Sort-Object OperatingSystem | Select-Object Name,OperatingSystem,OperatingSystemVersion,LastLogonDate",
-        "Mit den unterstuetzten Versionen vergleichen (Links unten): Windows 10 ausser LTSC und Windows Server 2012 R2 bekommen keine Updates mehr. Am 12.01.2027 enden auch Windows Server 2016 und Windows 10 Enterprise LTSC 2021.",
+        "Mit den unterstuetzten Versionen vergleichen (Links unten): Windows 10 ausser LTSC, Windows 10 Enterprise LTSB 2016 (seit 13.10.2026) und Windows Server 2012 R2 bekommen keine Updates mehr. Am 12.01.2027 enden auch Windows Server 2016 und Windows 10 Enterprise LTSC 2021.",
         "Alte Geraete ersetzen oder aktualisieren; nicht mehr genutzte Konten deaktivieren und spaeter loeschen.",
         "In HU-MultiTenant: Details > \"Von Hand geprueft ...\" mit kurzer Notiz bestaetigen."
       ],
