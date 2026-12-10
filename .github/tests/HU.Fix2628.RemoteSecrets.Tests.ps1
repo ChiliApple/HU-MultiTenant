@@ -139,7 +139,7 @@ Write-Warning "Warnung Client-Geheim-A-4711xyz"
         Get-RunText $S | Should -Match 'Tok=\*\*\* normal'
     }
     It 'Webhook-Adresse der Ziele einer Meldung wird maskiert' -Skip:(-not $script:IsWin) {
-        $url = 'https://prod-12.westeurope.logic.azure.com:443/workflows/abc/triggers/manual/paths/invoke/ZIELMARKE0123456789'
+        $url = 'https://example.invalid:443/workflows/abc/triggers/manual/paths/invoke/ZIELMARKE0123456789'
         # Zieldatei direkt im Format von HU.Notify schreiben (DPAPI, aktuelles Konto) - ohne die prozessuebergreifende
         # Sperre von Set-HUNotifyTargets, die eine gleichzeitig laufende App oder ein anderer Testlauf halten kann
         Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue

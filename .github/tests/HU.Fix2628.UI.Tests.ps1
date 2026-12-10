@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Pester 5: Fix-Runde 2.6.28 Oberflaeche - Rueckfragen und Warnungen beim Muster anwenden, nicht lesbare Version bei der Update-Pruefung, tote Haken und Texte. Ohne Netzwerk, nur kuenstliche Daten.
