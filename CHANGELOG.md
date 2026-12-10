@@ -1,5 +1,54 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.28 (Testversion)
+
+### 📱 Fernbedienung
+- **Gesperrtes Handy bekommt nichts mehr:** Ist ein Handy gesperrt, liefert die Fernbedienung keine Inhalte mehr und nimmt keinen Abbruch an.
+- **Geheimnisse in der Laufausgabe verdeckt:** Bekannte Geheimnisse des Laufs (Token, Client-Secret, Adressen der Teams-Ziele) erscheinen in Ausgabe und Protokoll nur als `***`.
+- **Ampel wie am PC:** Auch bei einer Auswahl von Regeln rechnet das Handy die Ampel nach denselben Regeln wie der PC.
+
+### 🛡️ Sicherheitskatalog
+- **Gelb bei nicht prüfbaren Regeln:** Die Ampel wird gelb statt grün, wenn Regeln wegen fehlendem Recht oder technischem Fehler nicht prüfbar waren oder eine erfüllte Regel nicht vollständig gelesen wurde. Fehlende Lizenz, nicht anwendbare Regeln und Handprüfungen zählen nicht. Der Hilfetext der Ampel nennt den Grund.
+- **Ausnahmen laufen zur richtigen Uhrzeit ab:** Das Ablaufdatum einer Ausnahme gilt jetzt genau zur eingetragenen Zeit.
+
+### 🧩 Muster
+- **Rückfragen vor dem Anwenden:** Rückfragen des Plans erscheinen als Haken "Verstanden". Angewendet wird erst, wenn alle bestätigt sind.
+- **Texte zu "Nur Bericht" berichtigt:** Die Anleitung sagt jetzt richtig, dass Richtlinien mit Benutzeraktionen ausgeschaltet ankommen und nicht als "Nur Bericht".
+
+### 💾 Sicherung
+- **Vollständig nur, wenn alles gelesen wurde:** Fehlt ein Recht oder ist ein Teil nicht lesbar, gilt der Stand als unvollständig.
+- **Ältere vollständige Stände bleiben:** Unvollständige Stände verdrängen beim Aufräumen keine vollständigen.
+
+### 📣 Teams-Meldungen und Berichte
+- **Unvollständige Abrufe sind Fehler:** Bricht eine Abfrage mittendrin ab, melden Berichte und Meldungen einen Fehler statt eines scheinbar vollständigen Ergebnisses.
+- **Geplante Meldung endet mit Fehler:** War ein Tenant nicht lesbar, endet die Meldung mit Fehler.
+
+### ⚡ Quick Script
+- **Geschützte Parameternamen werden abgelehnt:** Parameter mit Namen wie `TenantKey` oder `Token` startet die App nicht, auch nicht in geplanten Skriptmeldungen und am Handy.
+
+### 🔌 Erweiterungen
+- **Start unter PowerShell 7 ohne Zugangsdaten in der Befehlszeile:** Der Zugang geht nicht mehr über die Befehlszeile an den Prozess der Erweiterung.
+- **Knöpfe nach Startfehler wieder frei:** Scheitert der Start einer Erweiterung, sind die Knöpfe danach wieder bedienbar.
+
+### 🧱 Stabilität
+- **Zeitlimit für alle Web-Aufrufe:** Antwortet ein Dienst nicht, bricht der Aufruf nach einer festen Zeit ab, statt ewig zu warten.
+- **Tenant wieder grün:** Nach einem behobenen Rechtefehler zeigt die Tenant-Anzeige wieder grün.
+- **Update-Prüfung meldet nicht lesbare Version:** Ist die Version im Kanal nicht lesbar, meldet die App das, statt "aktuell" anzuzeigen.
+
+### 🔎 Analyse
+- **Gleichnamige Gruppen werden gemeldet:** Gibt es mehrere Gruppen mit demselben Namen, nennt die Analyse das, statt eine davon zu raten.
+
+### 🎨 Oberfläche
+- **Knopf Löschen bei Windows-Updates:** Er heißt jetzt "Löschen ..." statt "Entfernen".
+- **Zwei wirkungslose Haken entfernt:** "Ausgabe protokollieren" und "Verbunden bleiben" hatten keine Wirkung.
+- **Hinweistext beim Speichern berichtigt:** Haben die Tenants unterschiedliche Werte, sagt der Hinweis bei Windows-Updates jetzt richtig, dass nur geänderte Felder geschrieben werden.
+
+### ⚠️ Nach dem Update
+- **Eigene Snippets prüfen:** Snippets mit Parametern, die wie interne Namen heißen (z. B. `TenantKey`, `Token`, `Settings`), müssen umbenannt werden, sonst starten sie nicht.
+
+### ✅ Qualität
+- **Tests:** 1563 automatische Tests, alle bestanden unter Windows PowerShell 5.1 und PowerShell 7.
+
 ## v2.6.27 (Testversion)
 
 ### 🔄 Update
