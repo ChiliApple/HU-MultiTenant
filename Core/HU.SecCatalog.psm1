@@ -886,7 +886,9 @@ function Test-HUSecExceptionOutdated($Exception, $Result) {
 function Find-HUSecException($Result, [object[]]$Exceptions, [datetime]$Now = (Get-Date)) {
     foreach ($e in @($Exceptions)) {
         if ($e.ruleId -eq $Result.RuleId -and $e.tenant -eq $Result.Tenant -and $e.objectId -eq '-') {
-            if ([datetime]::Parse("$($e.validUntil)", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) -gt $Now -and -not (Test-HUSecExceptionOutdated $e $Result)) { return $e }
+            # beide Seiten in UTC (validUntil steht als UTC in der Datei, $Now ist meist Ortszeit; PS 7 liefert evtl. schon DateTime)
+            $until = ConvertTo-HUSecUtc $e.validUntil
+            if ($until -and $until -gt $Now.ToUniversalTime() -and -not (Test-HUSecExceptionOutdated $e $Result)) { return $e }
         }
     }
     return $null
@@ -896,8 +898,9 @@ function Get-HUSecExceptionState {
     # Zustand einer Ausnahme fuer die Liste: aktiv, abgelaufen oder wirkungslos (Regel unbekannt,
     # abgeschaltet, Mindeststandard-frei nie pruefbar). $Results = letzte Pruefergebnisse (optional).
     param([Parameter(Mandatory)]$Exception, [object[]]$Results = @(), [datetime]$Now = (Get-Date))
-    $until = [datetime]::Parse("$($Exception.validUntil)", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
-    if ($until -le $Now) { return 'abgelaufen' }
+    # beide Seiten in UTC vergleichen (wie Find-HUSecException); nicht lesbares Datum gilt als abgelaufen
+    $until = ConvertTo-HUSecUtc $Exception.validUntil
+    if (-not $until -or $until -le $Now.ToUniversalTime()) { return 'abgelaufen' }
     $rid = "$($Exception.ruleId)"; $tk = "$($Exception.tenant)"
     $rule = @(Get-HUSecRules | Where-Object { $_.Id -eq $rid })[0]
     if (-not $rule) { return 'wirkungslos: Regel unbekannt' }
@@ -1898,7 +1901,7 @@ $script:HUSecRules = @(
             $grp = @($r | Where-Object { $_.User.group }).Count
             $extG = @($F.adminact | Where-Object { $_.kind -eq 'extgroup' }); $ext = $extG.Count
             $d2 = "$($r.Count) aktive Admin-Konten (direkt und ueber Gruppen$(if ($grp) { ", $grp ueber Gruppe" }))$(if ($sp) { "; $sp Dienstprinzipal(e) mit Rolle (nicht bewertet)" })"
-            # Partner-Gruppen am Ende, damit die Bewertung vorne steht (MCP kuerzt nach 300 Zeichen)
+            # Partner-Gruppen am Ende, damit die Bewertung vorne steht (Zusatzmodule kuerzen nach 300 Zeichen)
             $pt = if ($ext) { ". Nicht bewertet: $ext Gruppe(n) eines Partners mit Rolle ($(Format-HUSecExtGroups $extG))" } else { '' }
             if ($bad.Count) { return @{ Status = 'Abweichung'; Count = $bad.Count; Detail = "$d2, $($bad.Count) ohne erfolgreiche Anmeldung seit mehr als $max Tagen$(if ($never) { " (davon $never nie angemeldet)" })$(if ($unk) { ", $unk unbekannt (nur Fehlversuche bekannt)" })$pt" } }
             @{ Status = 'OK'; Count = 0; Detail = "$d2, alle innerhalb von $max Tagen erfolgreich angemeldet$pt" }
@@ -2306,7 +2309,7 @@ $script:HUSecRules = @(
     @{ Id = 'L02'; Area = 'Entra'; Sev = 'Hoch'; Title = 'Keine Aenderung an Domaenen oder Verbund (letzte 30 Tage)'; Facts = @('audits'); Min = $false; Rolling = $true; ItemsLabel = 'Ereignisse'; ItemsSort = 'Zeit'; ItemsDesc = $true
         Items = { param($F, $B) Get-HUSecAuditRows $F.audits @('Domaene') -WithDetail:([bool]$B['__keepDetail']) | Select-Object Zeit, Art, Ereignis, Ziel, Von, Ergebnis, __Detail }
         Eval = { param($F, $B) Get-HUSecAuditEval $F.audits @('Domaene') 'Domaene(n)' } }
-    # L03/L04 nur Hinweis (Udo 17.11.2026): an fast jeder Schule bekommen laufend Apps Secrets und Rechte - als Abweichung dauerhaft rot
+    # L03/L04 nur Hinweis (Betreiber 17.11.2026): an fast jeder Schule bekommen laufend Apps Secrets und Rechte - als Abweichung dauerhaft rot
     @{ Id = 'L03'; Area = 'Apps'; Sev = 'Niedrig'; Title = 'Neue Secrets oder Zertifikate an Apps (letzte 30 Tage, nur Hinweis)'; Facts = @('audits'); Min = $false; ItemsLabel = 'Ereignisse'; ItemsSort = 'Zeit'; ItemsDesc = $true
         Items = { param($F, $B) Get-HUSecAuditRows $F.audits @('Zugangsdaten') -WithDetail:([bool]$B['__keepDetail']) | Select-Object Zeit, Art, Ereignis, Ziel, Von, Ergebnis, __Detail }
         Eval = { param($F, $B) Get-HUSecAuditEval $F.audits @('Zugangsdaten') 'App(s)' -Info } }
@@ -2484,7 +2487,7 @@ function Get-HUSecItemsLabel([string]$RuleId) {
 
 function Get-HUSecItems {
     [CmdletBinding()]
-    # -KeepDetail: verstecktes Feld __Detail (Detailfenster) behalten - nur fuer die Oberflaeche; Remote FB und MCP bekommen es nie
+    # -KeepDetail: verstecktes Feld __Detail (Detailfenster) behalten - nur fuer die Oberflaeche; Remote FB und Zusatzmodule bekommen es nie
     param([Parameter(Mandatory)][string]$TenantKey, [Parameter(Mandatory)]$Settings, [Parameter(Mandatory)][string]$RuleId, $Context = $null, [switch]$KeepDetail)
     $rule = @(Get-HUSecRules | Where-Object { $_.Id -eq $RuleId })[0]
     if (-not $rule -or -not $rule.PSObject.Properties['Items']) { return @() }
@@ -2594,7 +2597,8 @@ function Get-HUSecCoverage {
     return [pscustomobject]@{ Checked = $ok; Total = $mine.Count }
 }
 
-# Ampel je Tenant: Rot = ab 10 nicht erfuellte Regeln (Abweichung oder Fehler), Gelb = 1 bis 9, Gruen = keine, Grau = nichts geprueft
+# Ampel je Tenant: Rot = ab 10 nicht erfuellte Regeln (Abweichung oder Fehler), Gelb = 1 bis 9 oder keine, aber mindestens eine Regel
+# wegen Recht oder Technik nicht sicher geprueft (NotCheckableTech, IncompleteOk), Gruen = keine, Grau = nichts geprueft
 function Get-HUSecLight {
     # -Partial (Teil-Lauf): Regeln ohne Ergebnis in dieser Sitzung (-Ids begrenzt sie auf diese Regeln, sonst alle) sind "nicht geprueft" (NotRun).
     # Solange welche fehlen, ist die Ampel nie gruen: aus Gruen wird Gelb; ist gar nichts geprueft, bleibt es Grau. Rot und Gelb aus echten Befunden
@@ -2609,8 +2613,12 @@ function Get-HUSecLight {
     $by = @{ Kritisch = 0; Hoch = 0; Mittel = 0; Niedrig = 0 }
     foreach ($d in $dev) { $sv = "$($sevOf[$d.RuleId])"; if ($by.ContainsKey($sv)) { $by[$sv]++ } }
     $unchecked = @($mine | Where-Object { $_.Status -eq 'NichtPruefbar' }).Count
+    # Nicht sicher geprueft: nicht pruefbar wegen Recht oder Technik, oder erfuellt, aber nicht vollstaendig gelesen (Complete = false).
+    # Das macht die Ampel gelb statt gruen. Lizenz, "nicht anwendbar" und Handpruefung (Manuell) zaehlen nicht, damit Gruen erreichbar bleibt.
+    $techNp = @($mine | Where-Object { $_.Status -eq 'NichtPruefbar' -and "$($_.Reason)" -in 'Recht', 'Technisch' }).Count
+    $partOk = @($checked | Where-Object { $_.Status -in 'OK', 'Ausnahme' -and $_.PSObject.Properties['Complete'] -and $_.Complete -eq $false }).Count
     $color = if (-not $mine.Count -or (-not $checked.Count -and -not $dev.Count)) { 'Grau' }
-    elseif ($dev.Count -ge 10) { 'Rot' } elseif ($dev.Count -gt 0) { 'Gelb' } else { 'Gruen' }
+    elseif ($dev.Count -ge 10) { 'Rot' } elseif ($dev.Count -gt 0) { 'Gelb' } elseif ($techNp -gt 0 -or $partOk -gt 0) { 'Gelb' } else { 'Gruen' }
     $notRun = 0
     if ($Partial) {
         $nrArgs = @{ Results = $Results; Key = $Key }
@@ -2618,7 +2626,7 @@ function Get-HUSecLight {
         $notRun = @(Get-HUSecNotRunIds @nrArgs).Count
         if ($color -eq 'Gruen' -and $notRun -gt 0) { $color = 'Gelb' }
     }
-    return [pscustomobject]@{ Color = $color; Ok = $ok; Checked = $checked.Count; Deviations = $dev.Count; BySev = $by; NotCheckable = $unchecked; NotRun = $notRun }
+    return [pscustomobject]@{ Color = $color; Ok = $ok; Checked = $checked.Count; Deviations = $dev.Count; BySev = $by; NotCheckable = $unchecked; NotRun = $notRun; NotCheckableTech = $techNp; IncompleteOk = $partOk }
 }
 
 # Grundschutz der Ansicht "Einfach": Sollwert Katalog.basic (Ebene alle Tenants), sonst Standard; unbekannte Nummern fallen weg
@@ -2633,7 +2641,7 @@ function Get-HUSecBasicIds {
 }
 
 # Fortschritt je Tenant fuer "Einfach": gleiche Zaehlung wie Get-HUSecLight, nur ueber die Grundschutz-Regeln.
-# Farbe: Rot = eine kritische Regel offen, Gelb = sonst etwas offen oder eine kritische Regel nicht pruefbar, Gruen = alles Gepruefte erfuellt, Grau = nichts geprueft.
+# Farbe: Rot = eine kritische Regel offen, Gelb = sonst etwas offen, eine kritische Regel nicht pruefbar oder eine Regel wegen Recht/Technik nicht sicher geprueft, Gruen = alles Gepruefte erfuellt, Grau = nichts geprueft.
 # Total = gepruefte + nicht pruefbare + Fehler (abgeschaltete und Handpruefungen zaehlen nicht).
 function Get-HUSecBasicLight {
     # -Partial (Teil-Lauf): Grundschutz-Regeln ohne Ergebnis in dieser Sitzung zaehlen wie "nicht pruefbar": nie erfuellt, in Total enthalten,
@@ -2647,8 +2655,9 @@ function Get-HUSecBasicLight {
     $critUnchecked = @($Results | Where-Object { $_.Tenant -eq $Key -and $set -contains "$($_.RuleId)" -and $_.Status -eq 'NichtPruefbar' -and $crit.ContainsKey("$($_.RuleId)") }).Count
     $notRun = @(); if ($Partial) { $notRun = @(Get-HUSecNotRunIds -Results $Results -Key $Key -Ids $set) }
     $critNotRun = @($notRun | Where-Object { $crit.ContainsKey("$_") }).Count
-    $color = if ($l.Color -eq 'Grau') { 'Grau' } elseif ($l.BySev.Kritisch -gt 0) { 'Rot' } elseif ($l.Deviations -gt 0 -or $critUnchecked -gt 0 -or $critNotRun -gt 0) { 'Gelb' } else { 'Gruen' }
-    return [pscustomobject]@{ Color = $color; Ok = $l.Ok; Checked = $l.Checked; Deviations = $l.Deviations; BySev = $l.BySev; NotCheckable = $l.NotCheckable; Total = ($l.Checked + $l.NotCheckable + $errors + $notRun.Count); CriticalNotCheckable = $critUnchecked; NotRun = $notRun.Count; CriticalNotRun = $critNotRun }
+    # wie Get-HUSecLight: wegen Recht oder Technik nicht sicher geprueft (auch unvollstaendig gelesenes OK) = nie gruen
+    $color = if ($l.Color -eq 'Grau') { 'Grau' } elseif ($l.BySev.Kritisch -gt 0) { 'Rot' } elseif ($l.Deviations -gt 0 -or $critUnchecked -gt 0 -or $critNotRun -gt 0 -or $l.NotCheckableTech -gt 0 -or $l.IncompleteOk -gt 0) { 'Gelb' } else { 'Gruen' }
+    return [pscustomobject]@{ Color = $color; Ok = $l.Ok; Checked = $l.Checked; Deviations = $l.Deviations; BySev = $l.BySev; NotCheckable = $l.NotCheckable; Total = ($l.Checked + $l.NotCheckable + $errors + $notRun.Count); CriticalNotCheckable = $critUnchecked; NotRun = $notRun.Count; CriticalNotRun = $critNotRun; NotCheckableTech = $l.NotCheckableTech; IncompleteOk = $l.IncompleteOk }
 }
 
 # ============================================================================

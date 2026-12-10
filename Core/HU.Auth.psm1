@@ -33,6 +33,9 @@ $script:MaxAuthRetries = 2
 # OAuth2 Token-Endpoint Template
 $script:TokenEndpointTemplate = 'https://login.microsoftonline.com/{0}/oauth2/v2.0/token'
 
+# Zeitlimit der Token-Anfrage in Sekunden (ohne -TimeoutSec wartet Invoke-RestMethod unter 5.1 ewig auf eine haengende Verbindung)
+$script:TokenRequestTimeoutSec = 60
+
 # Graph API Scope für Client Credentials
 $script:GraphScope = 'https://graph.microsoft.com/.default'
 
@@ -387,7 +390,7 @@ function Get-GraphToken {
 
         while ($retryCount -le $script:MaxAuthRetries) {
             try {
-                $response = Invoke-RestMethod -Uri $tokenUrl -Method Post -Body $body -ContentType 'application/x-www-form-urlencoded' -ErrorAction Stop
+                $response = Invoke-RestMethod -Uri $tokenUrl -Method Post -Body $body -ContentType 'application/x-www-form-urlencoded' -TimeoutSec $script:TokenRequestTimeoutSec -ErrorAction Stop
                 $token = $response.access_token
 
                 if ([string]::IsNullOrWhiteSpace($token)) {

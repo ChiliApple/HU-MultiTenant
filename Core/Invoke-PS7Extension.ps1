@@ -4,14 +4,15 @@
 # Wird von Main.ps1 (PS 5.1) via Start-Process pwsh.exe aufgerufen.
 # Laedt Core-Module, fuehrt die Extension aus, schreibt Result als JSON.
 #
-# Parameter (alle Mandatory):
-#   -AppRoot       Projektverzeichnis (fuer Core-Module)
-#   -ExtensionPath Pfad zum .ps1 Extension-Script
-#   -TenantKey     Tenant-Key String
-#   -Token         Graph API Access Token
-#   -LogFile       Pfad zur gemeinsamen Log-Datei
-#   -ResultFile    Pfad fuer JSON-Result (wird geschrieben)
-#   -IsDryRun      Switch fuer DryRun-Modus
+# Parameter:
+#   -AppRoot        Projektverzeichnis (fuer Core-Module)
+#   -ExtensionPath  Pfad zum .ps1 Extension-Script
+#   -TenantKey      Tenant-Key String
+#   -TokenFromStdin Graph-Token als eine Zeile ueber die Standardeingabe (so startet die App)
+#   -Token          nur noch fuer Rueckwaertsvertraeglichkeit (waere in der Prozessliste sichtbar)
+#   -LogFile        Pfad zur gemeinsamen Log-Datei
+#   -ResultFile     Pfad fuer JSON-Result (wird geschrieben)
+#   -IsDryRun       Switch fuer DryRun-Modus
 # ============================================================================
 
 [CmdletBinding()]
@@ -25,8 +26,9 @@ param(
     [Parameter(Mandatory)]
     [string]$TenantKey,
 
-    [Parameter(Mandatory)]
-    [string]$Token,
+    [string]$Token = '',
+
+    [switch]$TokenFromStdin,
 
     [Parameter(Mandatory)]
     [string]$LogFile,
@@ -40,6 +42,23 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# ============================================================================
+# 0. TOKEN UEBER DIE STANDARDEINGABE (vor allem anderen lesen)
+# ============================================================================
+# Das Token steht so in keiner Argumentliste (Prozessliste) und in keiner Datei.
+if ($TokenFromStdin) {
+    $tokLine = $null
+    try { $tokLine = [Console]::In.ReadLine() } catch { $tokLine = $null }
+    # Vorspann entfernen, den ein Schreiber mit UTF-8-Kodierung mitschicken kann (BOM, auch als Fremdzeichen gelesen);
+    # ein Token beginnt immer mit einem Buchstaben oder einer Ziffer
+    $Token = ("$tokLine".Trim() -replace '^[^A-Za-z0-9]+', '')
+    $tokLine = $null
+}
+if (-not $Token) {
+    [PSCustomObject]@{ Success = $false; ErrorMessage = 'Kein Token uebergeben'; Duration = [TimeSpan]::Zero } | ConvertTo-Json -Depth 5 | Set-Content -Path $ResultFile -Encoding UTF8
+    exit 1
+}
 
 # ============================================================================
 # 1. CORE-MODULE LADEN

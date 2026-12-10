@@ -253,7 +253,12 @@ function Update-HUSecBasicBars {
                 [void]$track.Children.Add($fill)
             }
             $txt.Text = "$($l.Ok) von $($l.Total) erfuellt$(if ($l.NotCheckable) { ", $($l.NotCheckable) nicht pruefbar" })$(if ($l.NotRun) { ", $($l.NotRun) $(Get-HUSecNotRunText)" })"
-            $why = if ($l.Color -eq 'Gelb' -and -not $l.Deviations -and ($l.CriticalNotCheckable -or $l.CriticalNotRun)) { "Gelb: $($l.CriticalNotCheckable + $l.CriticalNotRun) kritische Regel(n) nicht pruefbar$(if ($l.CriticalNotRun) { " oder nicht gepr$([char]0xFC)ft" }), offen ist nichts. " } else { '' }
+            # Gruende fuer Gelb ohne offene Regel: kritische nicht pruefbar, wegen Recht oder Technik nicht pruefbar, erfuellt aber nicht vollstaendig gelesen
+            $whyParts = @()
+            if ($l.CriticalNotCheckable -or $l.CriticalNotRun) { $whyParts += "$($l.CriticalNotCheckable + $l.CriticalNotRun) kritische Regel(n) nicht pruefbar$(if ($l.CriticalNotRun) { " oder nicht gepr$([char]0xFC)ft" })" }
+            if ($l.NotCheckableTech) { $whyParts += "$($l.NotCheckableTech) Regel(n) wegen Recht oder Technik nicht pruefbar" }
+            if ($l.IncompleteOk) { $whyParts += "$($l.IncompleteOk) erfuellte Regel(n) nicht vollstaendig gelesen" }
+            $why = if ($l.Color -eq 'Gelb' -and -not $l.Deviations -and $whyParts.Count) { "Gelb: $($whyParts -join ', '), offen ist nichts. " } else { '' }
             $nrTip = $(if ($l.NotRun) { " Nicht gepr$([char]0xFC)ft (Teil-Lauf, letzter Umfang: $($script:SecScopeText)): $($l.NotRun), davon kritisch $($l.CriticalNotRun); sie z$([char]0xE4)hlen nie als erf$([char]0xFC)llt." } else { '' })
             $bd.ToolTip = "${why}Offen: $($l.Deviations) (kritisch $($l.BySev.Kritisch), hoch $($l.BySev.Hoch), mittel $($l.BySev.Mittel), niedrig $($l.BySev.Niedrig)). Nicht pruefbar: $($l.NotCheckable), davon kritisch $($l.CriticalNotCheckable); nicht pruefbar ist nie erfuellt (fehlendes Recht, Lizenz oder Technik).$nrTip"
         }

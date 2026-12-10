@@ -143,6 +143,16 @@ function Exit-HUMaLock([string]$TenantKey) {
 }
 
 # ---------------------------------------------------------------- Paket-Plan
+# Texte einer Liste des Plans (Confirms, Warnings); fehlt die Liste, ist sie leer
+function Get-HUMaPlanTexts($Plan, [string]$Name) {
+    if (-not $Plan -or -not $Plan.PSObject.Properties[$Name]) { return @() }
+    return @(@($Plan.$Name) | Where-Object { "$_" } | ForEach-Object { "$_" })
+}
+# Rueckfragen des Plans, die nicht bestaetigt sind (Vergleich ueber den vollen Text)
+function Get-HUMaOpenConfirms($Plan, [string[]]$Confirmed = @()) {
+    $have = @(@($Confirmed) | Where-Object { "$_" } | ForEach-Object { "$_" })
+    return @(Get-HUMaPlanTexts $Plan 'Confirms' | Where-Object { $have -notcontains $_ })
+}
 # Ein Muster-Eintrag fuer ein Ziel planen (liest nur). Rueckgabe: Zeile mit Status neu | angleichen | gleich | wartet | gesperrt.
 function Get-HUMaRow {
     [CmdletBinding()]
@@ -150,7 +160,8 @@ function Get-HUMaRow {
         [hashtable]$LocNames = @{}, [string[]]$PendingLocations = @())
     $typ = "$($Item.Typ)"; $id = "$($Item.Id)"; $kind = Get-HUMaItemKind $typ $id
     $row = [pscustomobject]@{ Order = (Get-HUMaOrder $typ $id); Typ = $typ; Name = "$($Item.Name)"; Paket = "$($Package.Title)"; PaketId = "$($Package.Id)"; Kind = $kind
-        Status = 'gesperrt'; Default = $false; Plan = $null; Reason = ''; Folder = "$($Package.Folder)"; File = "$($Item.File)"; Id = $id; Source = "$($Item.Source)" }
+        Status = 'gesperrt'; Default = $false; Plan = $null; Reason = ''; Folder = "$($Package.Folder)"; File = "$($Item.File)"; Id = $id; Source = "$($Item.Source)"
+        Confirms = [string[]]@(); Warnings = [string[]]@() }
     if (-not $kind) { $row.Reason = "$typ wird (noch) nicht angewendet."; return $row }
     # 068 B3: importierte Eintraege nur aus bestaetigten Paketen (Stand frisch aus paket.json, nicht aus der Oberflaeche)
     $deny = Test-HUMusterTransferAllowed "$($Item.Source)" $null "$($Package.Folder)"
@@ -177,6 +188,9 @@ function Get-HUMaRow {
         }
     } catch { $row.Reason = "Plan nicht moeglich: $($_.Exception.Message)"; return $row }
     $row.Plan = $plan
+    # Rueckfragen (Pflicht-Haken) und Warnungen des Plans - wie beim einzelnen Zurueckschreiben/Uebertragen
+    $row.Confirms = [string[]]@(Get-HUMaPlanTexts $plan 'Confirms')
+    $row.Warnings = [string[]]@(Get-HUMaPlanTexts $plan 'Warnings')
     $blocks = @($plan.Blocks | ForEach-Object { "$_" })
     if (-not $blocks.Count) {
         $isAlign = ("$($plan.Kind)" -eq 'transferAlign') -or ($kind -ne 'intune' -and "$($plan.Method)" -ne 'POST')
@@ -315,6 +329,13 @@ function Invoke-HUMaStep {
     }
     if (-not $fresh.Plan -or $fresh.Status -in 'gesperrt', 'wartet') { $t = "Nicht angewendet: $($fresh.Reason)"; Add-HUMaRunStep $Run $Row.Typ $Row.Name $false '' $t; return [pscustomobject]@{ Ok = $false; Text = $t } }
     if ($fresh.Status -eq 'gleich') { Add-HUMaRunStep $Run $Row.Typ $Row.Name $true '' 'Im Ziel schon gleich - nichts geschrieben.'; return [pscustomobject]@{ Ok = $true; Text = 'schon gleich' } }
+    # Pflicht-Rueckfragen des frischen Plans muessen in der Vorschau bestaetigt sein (auch neu dazugekommene) - sonst nichts schreiben
+    $cfd = @($(if ($Row.PSObject.Properties['Confirmed']) { $Row.Confirmed }) | Where-Object { "$_" } | ForEach-Object { "$_" })
+    $openCf = @(Get-HUMaOpenConfirms $fresh.Plan $cfd)
+    if ($openCf.Count) {
+        $t = "Nicht angewendet: Rueckfrage nicht bestaetigt - $($openCf -join ' | ') - bitte neu planen und in der Vorschau bestaetigen."
+        Add-HUMaRunStep $Run $Row.Typ $Row.Name $false '' $t; return [pscustomobject]@{ Ok = $false; Text = $t }
+    }
     Set-HUMaChoices $fresh.Plan $Groups $Countries
     try {
         $by = "$Actor (Muster anwenden)"
@@ -340,5 +361,5 @@ function Test-HUMaLoginCurrent($State, [string]$Sid) {
 }
 
 Export-ModuleMember -Function Test-HUMaLoginCurrent, Get-HUMaTokenRoles, Get-HUMaRightsRows, Set-HUMaStateRoot, Get-HUMaStateRoot, Get-HUMaItemKind, Get-HUMaPermission, Get-HUMaNeededPermissions, Get-HUMaOrder,
-    Get-HUMaMarkerFile, Write-HUMaMarker, Get-HUMaOpenRights, Get-HUMaMarker, Get-HUMaMarkers, Remove-HUMaMarker, Enter-HUMaLock, Exit-HUMaLock,
+    Get-HUMaPlanTexts, Get-HUMaOpenConfirms, Get-HUMaMarkerFile, Write-HUMaMarker, Get-HUMaOpenRights, Get-HUMaMarker, Get-HUMaMarkers, Remove-HUMaMarker, Enter-HUMaLock, Exit-HUMaLock,
     Get-HUMaRow, Get-HUMaPlan, Set-HUMaChoices, Get-HUMaSlots, Get-HUMaRunDir, New-HUMaRun, Save-HUMaRun, Add-HUMaRunStep, Complete-HUMaRun, Get-HUMaRuns, Undo-HUMaRun, Invoke-HUMaStep

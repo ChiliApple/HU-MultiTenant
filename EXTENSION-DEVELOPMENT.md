@@ -182,7 +182,7 @@ $perms = Get-TokenPermissions -Token $Token  # Gibt ArrayList aller Permissions 
 **Wichtig bei den drei Aufruf-Funktionen:**
 
 - `Invoke-GraphRequest` und `Invoke-GraphRequestWithRetry` werfen bei HTTP-Fehlern **keine Ausnahme**, sondern liefern ein Objekt mit `IsError`, `StatusCode`, `ErrorMessage`. Das Ergebnis jedes ändernden Aufrufs prüfen (`if ($r.IsError) { … }`) und Fehler am Ende mit `throw` melden.
-- `Invoke-GraphRequestAll` ist nur für **Listen** (`value`-Array). Für ein Einzelobjekt (`/users/<id>`) liefert es nichts – dort `Invoke-GraphRequest`. Fällt eine Folgeseite aus, kommen die bisherigen Einträge plus eine **Warnung**, keine Ausnahme: mit `-WarningVariable wv -WarningAction SilentlyContinue` abfangen und bei `$wv` mit `throw` abbrechen (vor ändernden Aufrufen Pflicht). `-ApiVersion` gibt es dort nicht; `beta` über die absolute Adresse `https://graph.microsoft.com/beta/…`.
+- `Invoke-GraphRequestAll` ist nur für **Listen** (`value`-Array). Für ein Einzelobjekt (`/users/<id>`) liefert es nichts – dort `Invoke-GraphRequest`. Fällt eine Folgeseite aus, kommen die bisherigen Einträge plus eine **Warnung**, keine Ausnahme: mit `-WarningVariable wv -WarningAction SilentlyContinue` abfangen und bei `$wv` mit `throw` abbrechen (vor ändernden Aufrufen Pflicht). Zusätzlich erzeugt ein unvollständiger Abruf einen Fehler: mit `-ErrorAction Stop` bricht der Aufruf ab, die Auswertung über `-WarningVariable` funktioniert weiter. `-ApiVersion` gibt es dort nicht; `beta` über die absolute Adresse `https://graph.microsoft.com/beta/…`.
 - Methoden: `GET`, `POST`, `PATCH`, `DELETE` (kein `PUT`); `-Body` nur bei `POST`/`PATCH`, als Hashtable (kein JSON-Text). Eigene Header (`ConsistencyLevel`, `$count`, `$search`) gibt es nicht – clientseitig filtern.
 - Eine absolute `https://`-Adresse wird unverändert aufgerufen, das Token geht mit: nur `https://graph.microsoft.com/…`.
 - `-TenantKey` immer mitgeben (Token-Erneuerung bei langen Läufen, Zuordnung im Protokoll).
@@ -728,7 +728,7 @@ Vor Auslieferung prüfen:
 | Oberfläche meldet „Fertig“, obwohl es fehlschlug | `catch` ohne `throw` (`Success = $false` wird nicht gelesen) | im `catch` mit `throw` enden |
 | Extension fehlt in der Liste | erster Blockkommentar ohne `.SYNOPSIS`, oder Schlüssel und Wert in einer Zeile | `.SYNOPSIS` ergänzen, Schlüssel allein in der Zeile |
 | Falsche Funktion gestartet | zweite Funktion mit `Invoke-` in der Datei | Hilfsfunktionen anders benennen |
-| Liste unvollständig, Änderung trotzdem ausgeführt | `Invoke-GraphRequestAll` liefert bei Seitenfehler Teilergebnis + Warnung | `-WarningVariable wv -WarningAction SilentlyContinue`, bei `$wv` `throw` |
+| Liste unvollständig, Änderung trotzdem ausgeführt | `Invoke-GraphRequestAll` liefert bei Seitenfehler Teilergebnis + Warnung. Zusätzlich erzeugt ein unvollständiger Abruf einen Fehler: mit `-ErrorAction Stop` bricht der Aufruf ab | `-WarningVariable wv -WarningAction SilentlyContinue`, bei `$wv` `throw` |
 | Änderung ohne Fehlermeldung fehlgeschlagen | `Invoke-GraphRequest` wirft nicht, liefert `IsError` | Ergebnis prüfen |
 | `Missing permission: X.Read` | Permission ohne `.All` Suffix | `.Read.All` verwenden |
 | Target-Warnung `System.Object[]` | Verschachtelte Arrays (ConvertFrom-Json) | `@($parsed \| ForEach-Object { $_ })` |

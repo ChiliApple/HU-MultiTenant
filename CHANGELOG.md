@@ -1,5 +1,95 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.28 (Testversion)
+
+### 📱 Fernbedienung
+- **Gesperrtes Handy bekommt nichts mehr:** Ist ein Handy gesperrt, liefert die Fernbedienung keine Inhalte mehr und nimmt keinen Abbruch an.
+- **Geheimnisse in der Laufausgabe verdeckt:** Bekannte Geheimnisse des Laufs (Token, Client-Secret, Adressen der Teams-Ziele) erscheinen in Ausgabe und Protokoll nur als `***`.
+- **Ampel wie am PC:** Auch bei einer Auswahl von Regeln rechnet das Handy die Ampel nach denselben Regeln wie der PC.
+
+### 🛡️ Sicherheitskatalog
+- **Gelb bei nicht prüfbaren Regeln:** Die Ampel wird gelb statt grün, wenn Regeln wegen fehlendem Recht oder technischem Fehler nicht prüfbar waren oder eine erfüllte Regel nicht vollständig gelesen wurde. Fehlende Lizenz, nicht anwendbare Regeln und Handprüfungen zählen nicht. Der Hilfetext der Ampel nennt den Grund.
+- **Ausnahmen laufen zur richtigen Uhrzeit ab:** Das Ablaufdatum einer Ausnahme gilt jetzt genau zur eingetragenen Zeit.
+
+### 🧩 Muster
+- **Rückfragen vor dem Anwenden:** Rückfragen des Plans erscheinen als Haken "Verstanden". Angewendet wird erst, wenn alle bestätigt sind.
+- **Warnungen in der Vorschau:** Warnungen des Plans stehen jetzt in der Vorschau.
+- **Texte zu "Nur Bericht" berichtigt:** Die Anleitung sagt jetzt richtig, dass Richtlinien mit Benutzeraktionen ausgeschaltet ankommen und nicht als "Nur Bericht".
+
+### 💾 Sicherung
+- **Vollständig nur, wenn alles gelesen wurde:** Fehlt ein Recht oder ist ein Teil nicht lesbar, gilt der Stand als unvollständig.
+- **Aufräumen auch ohne vollständigen Stand:** Gibt es keinen vollständigen Stand, bleiben von den unvollständigen nur so viele wie eingestellt, die ältesten werden gelöscht.
+
+### 📣 Teams-Meldungen und Berichte
+- **Unvollständige Abrufe sind Fehler:** Bricht eine Abfrage mittendrin ab, melden Berichte und Meldungen einen Fehler statt eines scheinbar vollständigen Ergebnisses.
+- **Geplante Meldung endet mit Fehler:** War ein Tenant nicht lesbar, endet die Meldung mit Fehler.
+- **App-Inventur ohne falsche Aussage:** Waren Rechte oder Besitzer einer App nicht lesbar, zeigt die Inventur "nicht lesbar" bzw. "unbekannt" statt "ohne Besitzer".
+
+### ⚡ Quick Script
+- **Geschützte Parameternamen werden abgelehnt:** Parameter mit Namen wie `TenantKey` oder `Token` startet die App nicht, auch nicht in geplanten Skriptmeldungen und am Handy.
+
+### 🔌 Erweiterungen
+- **Start unter PowerShell 7 ohne Zugangsdaten in der Befehlszeile:** Der Zugang geht nicht mehr über die Befehlszeile an den Prozess der Erweiterung.
+- **Knöpfe nach Startfehler wieder frei:** Scheitert der Start einer Erweiterung, sind die Knöpfe danach wieder bedienbar.
+
+### 🧱 Stabilität
+- **Zeitlimit für alle Web-Aufrufe:** Antwortet ein Dienst nicht, bricht der Aufruf nach einer festen Zeit ab, statt ewig zu warten.
+- **Tenant wieder grün:** Nach einem behobenen Rechtefehler zeigt die Tenant-Anzeige wieder grün.
+- **Update-Prüfung meldet nicht lesbare Version:** Ist die Version im Kanal nicht lesbar, meldet die App das, statt "aktuell" anzuzeigen.
+
+### 🔎 Analyse
+- **Gleichnamige Gruppen werden gemeldet:** Gibt es mehrere Gruppen mit demselben Namen, nennt die Analyse das, statt eine davon zu raten.
+
+### 🎨 Oberfläche
+- **Knopf Löschen bei Windows-Updates:** Er heißt jetzt "Löschen ..." statt "Entfernen".
+- **Zwei wirkungslose Haken entfernt:** "Ausgabe protokollieren" und "Verbunden bleiben" hatten keine Wirkung.
+- **Hinweistext beim Speichern berichtigt:** Haben die Tenants unterschiedliche Werte, sagt der Hinweis bei Windows-Updates jetzt richtig, dass nur geänderte Felder geschrieben werden.
+- **Hinweis bei "Mit KI erstellen" neutral:** Der Hinweis ist allgemein formuliert und nennt keine Produktnamen.
+
+### ⚠️ Nach dem Update
+- **Eigene Snippets prüfen:** Snippets mit Parametern, die wie interne Namen heißen (z. B. `TenantKey`, `Token`, `Settings`), müssen umbenannt werden, sonst starten sie nicht.
+
+### ✅ Qualität
+- **Tests:** 1570 automatische Tests, alle bestanden unter Windows PowerShell 5.1 und PowerShell 7.
+
+## v2.6.27 (Testversion)
+
+### 🔄 Update
+- **Update bleibt nicht mehr stehen:** Antwortet GitHub beim Herunterladen nicht, bricht der Versuch nach einer Minute ab und wird wiederholt. Stockt eine Datei mitten im Download, dauert ein Versuch höchstens wenige Minuten. Bisher konnte das Update-Fenster bei einer Datei stundenlang warten.
+- **Abbruch ohne lange Wartezeit:** Lässt sich eine Datei auch nach mehreren Versuchen nicht laden, endet das Update mit einer Meldung, ohne die übrigen Dateien noch abzuwarten. Die bisherige Version bleibt unverändert.
+- **Signieren hängt nicht mehr:** Fehlt der GitHub-Token zum Signieren oder Freigeben, fragt die App in einem eigenen Fenster danach, ebenso beim Lese-Token ("GitHub-Token" im Menü von Update). Unter PowerShell 7 lief die Abfrage bisher unsichtbar in der versteckten Konsole, und die App reagierte nicht mehr.
+
+### 🛡️ Sicherheitskatalog
+- **"So behebst du es" auf aktuellem Stand:** 34 Anleitungen gegen Microsoft Learn geprüft, fünf ergänzt.
+  - Temporary Access Pass: Hinweis, dass die Methode vorher aktiviert sein muss.
+  - Lizenzen für Privileged Identity Management: auch Mitglieder und Besitzer von Gruppen zählen.
+  - SMS und Sprachanruf: interne Gäste verlieren sie schon am 1. Februar 2027.
+  - Überwachungsprotokoll: zusätzlicher Link mit Menüpfad und Filtern.
+  - Nicht mehr unterstützte Windows-Versionen: Windows 10 LTSB 2016 ergänzt, Windows Server 2016 und Windows 10 LTSC 2021 enden am 12.01.2027.
+
+### 💻 Modul Autopilot 0.5.8
+- **Gruppenprüfung beim Aufnehmen genauer:** Gruppen mit `-or` (z. B. Tag oder ein anderes Attribut) gelten jetzt als "fängt diesen Tag". Kein unnötiges "Gruppe anlegen" und keine falsche Warnung beim Import mehr. Regeln mit `and`, `not` oder `all` bleiben "nicht eindeutig".
+
+## v2.6.26 (Testversion)
+
+### 🪟 Oberfläche
+- **Hilfetexte brechen um:** Lange Hilfetexte laufen nicht mehr über den ganzen Bildschirm, sondern brechen nach etwa einem Drittel der Bildschirmbreite um. Gilt für alle Fenster und Zusatzmodule.
+
+### 💻 Modul Autopilot 0.5.7
+- **Tenant-Auswahl einheitlich:** überall Haken wie im Rest der App, kein Dropdown mehr. Aufnehmen, Ausscheiden und Hash-Archiv arbeiten mit genau einem angehakten Tenant, sonst steht dort ein Hinweis.
+- **Pakete für Eltern zum Versenden:** je Gerät ein Ordner `Nachname_Vorname_Seriennummer` mit fertigem Mail-Entwurf (ZIP angehängt, Doppelklick öffnet ihn in Outlook) und dem ZIP. Dazu eine Sammel-ZIP für den Kustoden.
+- **Zielordner je Tenant und änderbare Mailvorlage:** Knopf "Ziel: ..." für den Ablageort, Rechtsklick auf "Pakete für Eltern ..." für die Mailvorlage mit Platzhaltern.
+- **Umlaute und ausgefüllte Werte:** in Protokoll, Hinweis für die Eltern, Übergabe-Bestätigung und Mail. Ohne Hash kein Verweis mehr auf eine Import-CSV, die nicht im Paket liegt.
+- **BitLocker-Schlüssel im Paket:** Ist er lesbar, steht er im Hinweis für die Eltern im ZIP, nie im Mailtext, im Protokoll oder in der Übersicht. Ohne Recht entstehen die Pakete ohne Schlüssel, die Ausgabe nennt das fehlende Recht.
+- **Ordner als Link und Knopf Pakete-Ordner:** öffnet den neuesten Paketordner des gewählten Tenants.
+- **Aufnehmen, Rückfrage beim Import ehrlicher:** Ohne sichere Gruppe heißt es nicht mehr pauschal "KEIN Autopilot-Profil", sondern nur, was feststeht. Bei zwei sicheren Gruppen zählt die mit Profil.
+
+### 💾 App-Sicherung
+- **Pakete für Eltern werden nicht mehr gesichert:** Sie enthalten BitLocker-Schlüssel im Klartext. Alles andere aus den Zusatzmodulen bleibt in der Sicherung.
+
+### ⚠️ Nach dem Update
+- **Recht BitlockerKey.Read.All** für den Schlüssel in den Paketen (Reiter Autopilot, "Rechte erteilen ...").
+
 ## v2.6.25 (Testversion)
 
 ### 🪟 WIN-Updates

@@ -446,7 +446,11 @@ function Invoke-HUTeamsScript {
                 if ($__Cancel) { Set-HUNotifyCancel $__Cancel }      # nach Abbruch sendet Send-HUNotify nichts mehr
                 $global:Tenants = [string[]]$__Tenants             # einmal-Modus: Schleife ueber die gewaehlten Tenants
                 $tokOk = $true
-                if ($__Tk) {
+                # Geschuetzte Parameternamen wie Quick Script und Fernbedienung (HU.QSParams.ps1): Skript startet nicht.
+                # Fehlt die Pruefung (Datei nicht geladen), wird ebenfalls abgelehnt - nichts gelockert.
+                $pErr = if (-not (Get-Command Test-HUQSParamNameBlocked -CommandType Function -ErrorAction SilentlyContinue)) { 'Parameterpruefung nicht geladen (HU.QSParams.ps1 fehlt)' } else { Get-HUQSParamNameError @(Get-HUQSParams $__Code) }
+                if ($pErr) { $global:__HUErr.Add("[$who] $pErr - Skript nicht gestartet"); $tokOk = $false }
+                if ($tokOk -and $__Tk) {
                     $global:TenantKey = $__Tk; $global:Schule = $__Tk
                     try { $global:Token = Get-HUToken -Tenant $__Tk } catch { $global:__HUErr.Add("[$who] Kein Token: $($_.Exception.Message)"); $tokOk = $false }
                 }
@@ -929,7 +933,8 @@ function Invoke-HUTeamsJob {
         $opt = { param($n, $d) try { if ($Job.Options.PSObject.Properties[$n]) { return [int]$Job.Options.$n } } catch { }; return $d }
         $spec = $null
         $detail = ''
-        $readLog = { param($k) if ($log) { Write-HULog -Message "[Teams] $($Job.Name): $k lesen ..." -Level INFO } }
+        $unread = @()   # Tenants, deren Abruf fehlschlug oder unvollstaendig war (Tages-Ampel, Lizenzen, Defender)
+        $readLog ={ param($k) if ($log) { Write-HULog -Message "[Teams] $($Job.Name): $k lesen ..." -Level INFO } }
         if ("$($Job.Kind)" -eq 'Script') {
             # Meldung aus Skript: das Snippet sendet selbst (Send-HUNotify), an die Ziele dieser Meldung
             $sn = "$($Job.Options.snippet)"
@@ -966,6 +971,7 @@ function Invoke-HUTeamsJob {
             'Daily' {
                 $st = @(); foreach ($k in $keys) { & $readLog $k; $st += Get-HUDailyTenantStatus -TenantKey $k -Settings $Settings -StaleDays (& $opt 'staleDays' 7) }
                 $spec = New-HUDailyCardSpec -Statuses $st -SecretWarnDays $warn -Title "$($Job.Name)"
+                $unread = @($st | Where-Object { -not $_.Ok } | ForEach-Object { "$($_.Name)" })
             }
             'Secrets' {
                 $st = @(); foreach ($k in $keys) { & $readLog $k; $st += Get-HUSecretStatus -TenantKey $k -Settings $Settings }
@@ -976,6 +982,7 @@ function Invoke-HUTeamsJob {
             'Licenses' {
                 $st = @(); foreach ($k in $keys) { & $readLog $k; $st += Get-HULicenseStatus -TenantKey $k -Settings $Settings }
                 $spec = New-HULicenseCardSpec -Statuses $st -MinFree (& $opt 'minFree' 5) -Title "$($Job.Name)"
+                $unread = @($st | Where-Object { -not $_.Ok } | ForEach-Object { "$($_.Name)" })
                 $low = @($st | ForEach-Object { $_.Skus } | Where-Object { $_ -and $_.Total -gt 0 }) | Sort-Object Free | Select-Object -First 1
                 if ($low) { $detail = "knappste SKU: $($low.Sku) mit $($low.Free) frei" }
             }
@@ -989,6 +996,7 @@ function Invoke-HUTeamsJob {
                 }
                 $st = @(); foreach ($k in $keys) { & $readLog $k; $st += Get-HUDefenderStatus -TenantKey $k -Settings $Settings }
                 $spec = New-HUDefenderCardSpec -Statuses $st -Title "$($Job.Name)" -MaskDevices:$mask
+                $unread = @($st | Where-Object { -not $_.Ok } | ForEach-Object { "$($_.Name)" })
                 $detail = "$((@($st | ForEach-Object { @($_.Findings).Count }) | Measure-Object -Sum).Sum) Geraete mit Befund, $(@($st | Where-Object { -not $_.Ok }).Count) Tenants nicht lesbar"
             }
             'SecDrift' {
@@ -1052,6 +1060,9 @@ function Invoke-HUTeamsJob {
             default { $res.Message = "Unbekannte Auftragsart: $($Job.Kind)"; $res.Code = 3; return $res }
         }
         $res.Spec = $spec
+        # Nicht lesbare Tenants sind nie "in Ordnung": Exit-Code 1, auch wenn die Karte (mit Fehlerzeile) gesendet wurde
+        $unreadTxt = $(if ($unread.Count) { " - nicht lesbar: $($unread -join ', ')" } else { '' })
+        if ($null -eq $spec -and $unread.Count) { $res.Code = 1; $res.Message = "Keine Karte$unreadTxt"; return $res }
         if ($null -eq $spec) { $res.Success = $true; $res.Code = 0; $res.Message = "Nichts zu melden - keine Karte gesendet$(if ($detail) { " ($detail)" })"; return $res }
         if ($NoSend) { $res.Success = $true; $res.Code = 0; $res.Message = 'Vorschau'; return $res }
         $cat = "$((Get-HUTeamsKinds | Where-Object { $_.Key -eq "$($Job.Kind)" }).Category)"; if (-not $cat) { $cat = 'Daily' }
@@ -1062,9 +1073,10 @@ function Invoke-HUTeamsJob {
         $res.Sent = "$($sent.Text)"
         # Hinweis "Soll schlechter" nur einmal: nach erfolgreichem Senden vermerken
         if ("$($Job.Kind)" -eq 'SecDrift' -and $sent.Ok -gt 0 -and [int](Get-Variable sw -ValueOnly -ErrorAction SilentlyContinue) -gt 0) { try { Set-HUSecReferenceWorseShown } catch { } }
-        if ($sent.Ok -gt 0 -and $sent.Failed -eq 0) { $res.Success = $true; $res.Code = 0; $res.Message = "$($sent.Text)" }
+        if ($sent.Ok -gt 0 -and $sent.Failed -eq 0 -and $unread.Count) { $res.Code = 1; $res.Message = "$($sent.Text)$unreadTxt" }
+        elseif ($sent.Ok -gt 0 -and $sent.Failed -eq 0) { $res.Success = $true; $res.Code = 0; $res.Message = "$($sent.Text)" }
         elseif ($sent.Ok -eq 0 -and $sent.Failed -eq 0) { $res.Code = 3; $res.Message = $(if ($ids.Count) { 'Ziel nicht gefunden oder ausgeschaltet - NICHTS gesendet. Ziele am Auftrag pruefen.' } else { 'Kein aktives Ziel - NICHTS gesendet.' }) }
-        elseif ($sent.Ok -gt 0) { $res.Code = 2; $res.Message = "Teilweise gesendet: $($sent.Text)" }
+        elseif ($sent.Ok -gt 0) { $res.Code = 2; $res.Message = "Teilweise gesendet: $($sent.Text)$unreadTxt" }
         else { $res.Message = "Nicht gesendet: $($sent.Text)" }
     }
     catch { $res.Message = "Fehler: $(($_.Exception.Message) -replace 'https?://\S+', '(Webhook)')" }

@@ -314,7 +314,7 @@ function Restore-HUDialogState($Window, [string]$Key) {
     if (-not $g) { return }
     try {
         # gespeichert wird die Groesse OHNE Oberflaechengroesse (Set-HUWindowScale skaliert beim Laden) - sonst waechst das Fenster bei
-        # jedem Oeffnen um den Faktor (Udo 25.10.). Alte, schon skalierte Werte: auf den Bildschirm begrenzen.
+        # jedem Oeffnen um den Faktor (Betreiber 25.10.). Alte, schon skalierte Werte: auf den Bildschirm begrenzen.
         if ($g.Width -and $g.Height) {
             $sc = Get-HUUiScaleValue; $wa = [System.Windows.SystemParameters]::WorkArea
             $vw = $(if ($g.PSObject.Properties['Unscaled'] -and $g.Unscaled) { [double]$g.Width } else { [double]$g.Width / $sc })

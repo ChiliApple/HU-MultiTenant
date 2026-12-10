@@ -218,6 +218,23 @@ Describe 'Update-Bibliothek' {
             (ConvertTo-HMMainBuildState $c @() $script:BsNow).AgeMin | Should -Be 5
         }
     }
+    It 'Update: jeder Web-Aufruf hat ein Zeitlimit (ohne -TimeoutSec haengt Pull unter 5.1 ewig)' {
+        $ohne = @()
+        foreach ($rel in @('Pull.ps1', 'Functions\Core-Update.ps1')) {
+            $tok = $null; $err = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:AppRoot $rel), [ref]$tok, [ref]$err)
+            $calls = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in @('Invoke-WebRequest', 'Invoke-RestMethod', 'iwr', 'irm') }, $true)
+            foreach ($c in $calls) {
+                $el = @($c.CommandElements)
+                $ix = -1
+                for ($k = 0; $k -lt $el.Count; $k++) { if ($el[$k] -is [System.Management.Automation.Language.CommandParameterAst] -and $el[$k].ParameterName -eq 'TimeoutSec') { $ix = $k } }
+                # fehlt oder 0 (= unendlich) -> melden
+                $wert = $(if ($ix -ge 0 -and $ix + 1 -lt $el.Count) { "$($el[$ix + 1].Extent.Text)" } else { '' })
+                if ($ix -lt 0 -or $wert -eq '0') { $ohne += '{0}:{1}' -f $rel, $c.Extent.StartLineNumber }
+            }
+        }
+        $ohne -join ', ' | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Alle Releases signieren und freigeben (2.6.23)' {
@@ -1222,7 +1239,7 @@ Describe 'Backup: Entra-Einstellungen (Baseline)' {
         $script:entraRoot = Join-Path ([IO.Path]::GetTempPath()) ("hu-entra-" + [guid]::NewGuid().ToString('N').Substring(0, 6))
     }
     AfterAll { Remove-Item -LiteralPath $script:entraRoot -Recurse -Force -ErrorAction SilentlyContinue }
-    It 'sichert Einzel-Einstellungen und Listen; fehlendes Recht = nicht gesichert, Stand bleibt vollstaendig; Aenderung im Verlauf' {
+    It 'sichert Einzel-Einstellungen und Listen; fehlendes Recht = nicht gesichert, Stand unvollstaendig; Aenderung im Verlauf' {
         InModuleScope HU.Intune -Parameters @{ Root = $script:entraRoot } {
             param($Root)
             $script:guest = 'none'
@@ -1244,7 +1261,7 @@ Describe 'Backup: Entra-Einstellungen (Baseline)' {
                 }
             }
             $b1 = Save-HUTenantBackup -TenantKey 'T1' -Settings ([pscustomobject]@{}) -Root $Root
-            $b1.Complete | Should -BeTrue
+            $b1.Complete | Should -BeFalse
             @($b1.MissingPerms) | Should -Be @('Domain.Read.All')
             $ix = Read-HUBackupJson (Join-Path $b1.Folder 'index.json')
             @($ix.FailedTypes) | Should -Contain 'Domain'

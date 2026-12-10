@@ -909,7 +909,7 @@ function Get-HUErTrPlanCa($Plan, [string]$TargetKey, $Settings, $Backup, [string
     $u = Get-HUErProp $c 'users'
     if (-not $u) { $Plan.Blocks.Add('Der Muster-Eintrag hat keine Benutzer-Bedingung.'); return }
     # Zuweisung wird NICHT uebertragen (wie Intune ohne Zuweisungen): Konten, Gruppen, Gaeste leer, "Keine" als Benutzer.
-    # Nur die Notfallkonten des Ziels werden ausgenommen (045 F1), Rollen sind ueberall gleich und waehlbar (Udo 24.10.).
+    # Nur die Notfallkonten des Ziels werden ausgenommen (045 F1), Rollen sind ueberall gleich und waehlbar (Betreiber 24.10.).
     # Liste ohne Pipeline auspacken: die Funktion gibt die Liste mit Komma zurueck - eine LEERE Liste (z. B. Quelle mitgeliefert)
     # kaeme sonst als ein Objekt in ForEach an und ToLowerInvariant schluege fehl (Test 25.10.)
     $srcBgRaw = [string[]](Get-HUErBreakGlassIds $ResolveKey)
@@ -925,7 +925,7 @@ function Get-HUErTrPlanCa($Plan, [string]$TargetKey, $Settings, $Backup, [string
         try { $o = Invoke-HUErGraph $ResolveKey $Settings $ep; if ($Kind -eq 'u') { return "$($o.userPrincipalName)" } else { return "$($o.displayName)" } } catch { return $Id }
     }
     # 2.5.1 Gruppen-Plaetze: Gruppen des Musters (Name aus der Quelle) und Platzhalter mitgelieferter Pakete (huGruppen) -
-    # in der Vorschau je Platz eine Gruppe des Ziels waehlen, die gleich zugewiesen wird (Udo 25.10.)
+    # in der Vorschau je Platz eine Gruppe des Ziels waehlen, die gleich zugewiesen wird (Betreiber 25.10.)
     $slots = New-Object System.Collections.Generic.List[object]
     foreach ($gf in 'includeGroups', 'excludeGroups') {
         foreach ($gx in @(Get-HUErProp $u $gf | Where-Object { "$_" -match $script:HUErGuidRx })) { $slots.Add([pscustomobject]@{ Feld = $gf; Name = (& $nameOf 'g' "$gx") }) }
@@ -955,7 +955,7 @@ function Get-HUErTrPlanCa($Plan, [string]$TargetKey, $Settings, $Backup, [string
     if ($was.Count) { $Plan.Warnings.Add("Zuweisung wird NICHT uebertragen - im Muster: $($was -join ' | '). Im Ziel selbst zuweisen.") }
     # Rollen: nur eingebaute (Ue-4; CA wirkt nur mit eingebauten Rollen)
     $roleNames = New-Object System.Collections.Generic.List[string]
-    # 2.5.1 mitgelieferte "100 - Admin-Portale": alle eingebauten Rollen des ZIELS ausnehmen - die Liste aendert Microsoft laufend (Udo 25.10.)
+    # 2.5.1 mitgelieferte "100 - Admin-Portale": alle eingebauten Rollen des ZIELS ausnehmen - die Liste aendert Microsoft laufend (Betreiber 25.10.)
     $allRolesDyn = ("$(Get-HUErProp $Backup 'huRollen')" -eq 'alleEingebautenAusnehmen')
     if ($allRolesDyn) {
         $br = $null

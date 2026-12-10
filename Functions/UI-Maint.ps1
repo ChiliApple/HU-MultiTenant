@@ -297,7 +297,7 @@ function Copy-HURemPrompt {
     if (-not $task) { Show-HUMessage 'Bitte zuerst in einem Satz beschreiben, was geprueft und repariert werden soll.' -Icon Warning; $script:Controls['txtRemAiTask'].Focus() | Out-Null; return }
     $p = Get-HUAiPrompt -Kind remediation -Task $task
     try { [System.Windows.Clipboard]::SetText($p) } catch { Show-HUMessage "Zwischenablage nicht verfuegbar: $($_.Exception.Message)" -Icon Warning; return }
-    Add-HURtbLine $script:Controls['rtbRem'] 'Prompt kopiert - in ChatGPT, Claude oder Copilot einfuegen, die Antwort kopieren und "Antwort einfuegen" klicken.' '#CE93D8'
+    Add-HURtbLine $script:Controls['rtbRem'] 'Prompt kopiert - in einen KI-Assistenten einfuegen, die Antwort kopieren und "Antwort einfuegen" klicken.' '#CE93D8'
 }
 
 function Import-HURemAnswer {

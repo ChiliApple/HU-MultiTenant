@@ -285,7 +285,7 @@ function New-HUWindow([string]$Name, [string]$XamlText = '') {
     return @{ Window = $w; C = $c }
 }
 
-# Spaltenbreiten GLOBAL (Udo 24.10.): jede Text-Spalte jeder Tabelle ist so breit wie ihr Inhalt bzw. Kopf (+ Zellabstand
+# Spaltenbreiten GLOBAL (Betreiber 24.10.): jede Text-Spalte jeder Tabelle ist so breit wie ihr Inhalt bzw. Kopf (+ Zellabstand
 # 6/12 aus dem Theme) - nie abgeschnitten, nie aufgeblaeht. Feste Pixelbreiten und Stern-Breiten (Rest fuellen) werden
 # zu "Auto". Greift ueber einen Klassen-Handler beim Laden jeder DataGrid und auch fuer Spalten, die der Code spaeter
 # hinzufuegt (Breite wird danach im Hintergrund nachgezogen, damit eine im Code gesetzte Breite nicht gewinnt).
@@ -330,7 +330,7 @@ function Set-HUDiffRowTint($Row, [switch]$Retry) {
             $tc = '#3A321F'; try { $tc = ConvertTo-HUThemeColor $tc 'Bg' } catch { }
             $b = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.ColorConverter]::ConvertFromString($tc)); $b.Freeze(); $script:HUDiffTintBrush = $b
         }
-        # nur in Fenstern, die aufgehen (Detail/Ergebnis) - nicht im Hauptfenster (Udo 25.10.)
+        # nur in Fenstern, die aufgehen (Detail/Ergebnis) - nicht im Hauptfenster (Betreiber 25.10.)
         $win = [System.Windows.Window]::GetWindow($Row)
         if ($null -eq $win) {
             # LoadingRow kommt, bevor die Zeile im Fenster haengt -> einmal nachholen, sobald sie geladen ist
@@ -361,7 +361,7 @@ function Set-HUGridFit($Grid) {
         # jede Tabelle nur einmal verdrahten (Tag bleibt unberuehrt - den nutzen andere Fenster selbst)
         foreach ($h in $script:HUGridHookedList) { if ([object]::ReferenceEquals($h, $Grid)) { return } }
         [void]$script:HUGridHookedList.Add($Grid)
-        # GLOBAL (Udo 25.10.): in aufgehenden Fenstern Zeilen mit "abweichend" dezent einfaerben - beim Erzeugen jeder Zeile, auch wiederverwendete
+        # GLOBAL (Betreiber 25.10.): in aufgehenden Fenstern Zeilen mit "abweichend" dezent einfaerben - beim Erzeugen jeder Zeile, auch wiederverwendete
         try {
             $Grid.Add_LoadingRow({ param($s, $e) Set-HUDiffRowTint $e.Row })
             foreach ($it in @($Grid.Items)) { $r = $Grid.ItemContainerGenerator.ContainerFromItem($it); if ($r) { Set-HUDiffRowTint $r } }
@@ -456,7 +456,7 @@ function Set-HUWindowScale($Window) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Meldungen und Rueckfragen im App-Stil (2.5.9, Udo: global, sauber, Scrollbalken erst bei viel Text)
+# Meldungen und Rueckfragen im App-Stil (2.5.9, Betreiber: global, sauber, Scrollbalken erst bei viel Text)
 # Ersetzt die Windows-MessageBox; faellt nur zurueck, wenn das App-Design nicht ladbar ist (z. B. ganz am Start).
 # Mode: OK | YesNo | YesNoCancel. Icon: Info | Warning | Error | Question. Rueckgabe: 'OK' | 'Yes' | 'No' | 'Cancel'.
 # Schliessen (X, Esc): OK -> 'OK', YesNo -> 'No', YesNoCancel -> 'Cancel'.
@@ -742,6 +742,50 @@ function Read-HUNameDescription {
     [void]$w.ShowDialog()
     if (-not $state.Ok) { return $null }
     return [pscustomobject]@{ Name = $c.txtName.Text.Trim(); Description = ($c.txtDesc.Text -replace '\s+', ' ').Trim() }
+}
+
+# Geheimnis abfragen (Token, Kennwort) im eigenen Fenster statt Get-Credential: unter PowerShell 7 ist Get-Credential eine
+# Konsolenabfrage, und die Konsole der App ist versteckt - die App wartete dann unsichtbar (2.6.27). Rueckgabe PSCredential oder $null.
+function Read-HUSecret {
+    param([string]$Title = 'HU-MultiTenant', [string]$Message = '', [string]$UserName = 'github', [string]$Label = 'Token', $Owner = $null)
+    $x = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="560" MinWidth="560" SizeToContent="Height" WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip" Background="#1E1E1E" ShowInTaskbar="True" Topmost="True">
+    <Window.Resources>
+        <!--HU:THEME-->
+    </Window.Resources>
+    <StackPanel Margin="18">
+        <TextBlock x:Name="lblMsg" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+        <TextBlock x:Name="lblPw" Style="{StaticResource FieldLabel}" Margin="0,0,0,3"/>
+        <PasswordBox x:Name="pwd" Height="28" Style="{StaticResource DarkPasswordBox}" ToolTip="Wird nicht angezeigt und verschluesselt nur fuer deinen Windows-Benutzer gespeichert"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button x:Name="btnOk" Content="Speichern" Width="100" Background="#4CAF50" Style="{StaticResource DarkButton}" IsDefault="True" Margin="0,0,8,0" ToolTip="Eingabe uebernehmen"/>
+            <Button x:Name="btnCancel" Content="Abbrechen" Width="100" Background="#555555" Style="{StaticResource DarkButton}" IsCancel="True" ToolTip="Nichts speichern"/>
+        </StackPanel>
+    </StackPanel>
+</Window>
+'@
+    $theme = Get-HUXaml 'Theme'
+    $m = [regex]::Match($theme, '(?s)<ResourceDictionary[^>]*>(.*)</ResourceDictionary>')
+    $d = New-HUWindow -XamlText ($x.Replace('<!--HU:THEME-->', $m.Groups[1].Value))
+    $w = $d.Window; $c = $d.C
+    $w.Title = $Title
+    $own = if ($Owner) { $Owner } elseif ($script:Window) { $script:Window } else { $null }
+    if ($own) { try { $w.Owner = $own } catch { } }
+    $c.lblMsg.Text = $Message
+    if (-not $Message) { $c.lblMsg.Visibility = 'Collapsed' }
+    $c.lblPw.Text = $Label
+    $state = @{ Ok = $false }
+    $c.btnOk.Add_Click({
+            if (-not $c.pwd.SecurePassword.Length) { Show-HUMessage "Bitte $Label eingeben." -Icon Info -Owner $w; return }
+            $state.Ok = $true; $w.Close()
+        })
+    $w.Add_ContentRendered({ [void]$c.pwd.Focus() })
+    [void]$w.ShowDialog()
+    if (-not $state.Ok) { return $null }
+    $sec = $c.pwd.SecurePassword.Copy()
+    $c.pwd.Clear()
+    return (New-Object System.Management.Automation.PSCredential -ArgumentList $UserName, $sec)
 }
 
 # Hauptfenster nach vorne holen (z. B. wenn die Windows Sandbox davor liegt), damit Rueckfragen sichtbar sind

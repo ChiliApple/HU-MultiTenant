@@ -327,6 +327,9 @@ function Register-HUExtensionHandlers {
         if (-not (Confirm-HU "'$($script:SelectedExtension.Name)' auf '$tenantKey' ausfuehren?`nModus: $modeText" 'Ausfuehren')) { return }
 
         # Execute in background to keep GUI responsive
+        # Fehler beim Starten (bis der Timer laeuft): Zustand im catch unten zuruecksetzen, sonst bleiben die Knoepfe bis zum Neustart gesperrt
+        $bgProcess = $null; $bgPowerShell = $null; $bgRunspace = $null; $resultFile = $null; $paramFile = $null
+        try {
         $script:IsRunning = $true
         $script:CancelRequested = $false
         $script:Controls['btnStart'].IsEnabled = $false
@@ -396,6 +399,8 @@ function Register-HUExtensionHandlers {
             # Temp-Datei fuer JSON-Result
             $resultFile = [System.IO.Path]::GetTempFileName()
 
+            # Token nie in der Argumentliste (sichtbar in der Prozessliste) und nie in einer Datei: der Starter liest es
+            # als eine Zeile ueber die Standardeingabe (-TokenFromStdin)
             $pwshArgs = @(
                 '-NoProfile'
                 '-NonInteractive'
@@ -404,7 +409,7 @@ function Register-HUExtensionHandlers {
                 '-AppRoot', $script:AppRoot
                 '-ExtensionPath', $bgExtension.Path
                 '-TenantKey', $bgTenantKey
-                '-Token', $bgToken
+                '-TokenFromStdin'
                 '-LogFile', $bgLogFile
                 '-ResultFile', $resultFile
             )
@@ -423,8 +428,11 @@ function Register-HUExtensionHandlers {
             $psi.UseShellExecute = $false
             $psi.CreateNoWindow = $true
             $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+            $psi.RedirectStandardInput = $true   # nur die Eingabe (Token); Ausgabe und Fehler bleiben wie bisher
 
             $bgProcess = [System.Diagnostics.Process]::Start($psi)
+            $bgProcess.StandardInput.WriteLine($bgToken)
+            $bgProcess.StandardInput.Close()
 
             # Store background state
             $script:BgPowerShell  = $null
@@ -696,6 +704,19 @@ function Register-HUExtensionHandlers {
             }
         })
         $pollTimer.Start()
+        }
+        catch {
+            # Start fehlgeschlagen: Kindprozess bzw. Runspace beenden, Temp-Dateien weg, Knoepfe wieder frei
+            Write-HULogError "Start fehlgeschlagen: $($_.Exception.Message)" -Tenant $tenantKey
+            if ($bgProcess) { try { if (-not $bgProcess.HasExited) { $bgProcess.Kill() } } catch { }; try { $bgProcess.Dispose() } catch { } }
+            if ($bgPowerShell) { try { $bgPowerShell.Dispose() } catch { } }
+            if ($bgRunspace) { try { $bgRunspace.Dispose() } catch { } }
+            foreach ($tf in @($resultFile, $paramFile)) { if ($tf) { Remove-Item -LiteralPath $tf -Force -ErrorAction SilentlyContinue } }
+            $script:BgProcess = $null; $script:BgPowerShell = $null; $script:BgRunspace = $null; $script:BgAsyncResult = $null; $script:BgResultFile = $null
+            $script:IsRunning = $false
+            $script:Controls['btnStart'].IsEnabled = $true
+            $script:Controls['btnCancel'].IsEnabled = $false
+        }
     })
 
     # --- CANCEL Button ---

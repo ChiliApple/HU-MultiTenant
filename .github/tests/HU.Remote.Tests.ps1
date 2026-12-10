@@ -38,7 +38,7 @@ Export-ModuleMember -Function Get-GraphToken
     }
     function script:Req($S, [string]$Method, [string]$Path, $Body = $null, [string]$Tok = '') {
         $b = if ($null -ne $Body) { $Body | ConvertTo-Json -Depth 5 -Compress } else { '' }
-        $r = Get-HURemoteResponse $S @{ Method = $Method; Path = $Path; Body = $b; Ip = '10.0.0.9'; Host = 'pc:8444'; Origin = ''; Auth = $(if ($Tok) { "Bearer $Tok" } else { '' }); Query = @{} }
+        $r = Get-HURemoteResponse $S @{ Method = $Method; Path = $Path; Body = $b; Ip = '1.0.0.1'; Host = 'pc:8444'; Origin = ''; Auth = $(if ($Tok) { "Bearer $Tok" } else { '' }); Query = @{} }
         $j = $null; try { $j = $r.Text | ConvertFrom-Json } catch { }
         return [pscustomobject]@{ Code = $r.Code; J = $j }
     }
@@ -63,7 +63,7 @@ Describe 'Fernbedienung: Kopplung und Zugang' {
     }
     It 'POST von fremder Herkunft wird abgelehnt' {
         $S = New-TestState; $t = Pair $S
-        $r = Get-HURemoteResponse $S @{ Method = 'POST'; Path = '/api/cancel'; Body = '{"confirm":true}'; Ip = '10.0.0.9'; Host = 'pc:8444'; Origin = 'https://evil'; Auth = "Bearer $t"; Query = @{} }
+        $r = Get-HURemoteResponse $S @{ Method = 'POST'; Path = '/api/cancel'; Body = '{"confirm":true}'; Ip = '1.0.0.1'; Host = 'pc:8444'; Origin = 'https://evil'; Auth = "Bearer $t"; Query = @{} }
         $r.Code | Should -Be 403
     }
     It 'lange nicht benutztes Handy verliert die Kopplung (90 Tage)' {
@@ -88,10 +88,10 @@ Describe 'Fernbedienung: Pruefen und Starten' {
     }
     It 'Zusammenfassung: Parameter immer als Liste (auch ohne bzw. mit einem Parameter)' {
         $S = New-TestState; $S.Pin = Read-HURemotePin; $t = Pair $S
-        $r = Get-HURemoteResponse $S @{ Method = 'POST'; Path = '/api/prepare'; Body = (@{ id = '00000000000000b2'; tenants = @('a') } | ConvertTo-Json -Compress); Ip = '10.0.0.9'; Host = 'pc:8444'; Origin = ''; Auth = "Bearer $t"; Query = @{} }
+        $r = Get-HURemoteResponse $S @{ Method = 'POST'; Path = '/api/prepare'; Body = (@{ id = '00000000000000b2'; tenants = @('a') } | ConvertTo-Json -Compress); Ip = '1.0.0.1'; Host = 'pc:8444'; Origin = ''; Auth = "Bearer $t"; Query = @{} }
         $r.Text | Should -Match '"params":\['
         $S.Nonces.Clear()
-        $r = Get-HURemoteResponse $S @{ Method = 'POST'; Path = '/api/prepare'; Body = (@{ id = '00000000000000a1'; tenants = @('a'); params = @{ DryRun = $true } } | ConvertTo-Json -Compress); Ip = '10.0.0.9'; Host = 'pc:8444'; Origin = ''; Auth = "Bearer $t"; Query = @{} }
+        $r = Get-HURemoteResponse $S @{ Method = 'POST'; Path = '/api/prepare'; Body = (@{ id = '00000000000000a1'; tenants = @('a'); params = @{ DryRun = $true } } | ConvertTo-Json -Compress); Ip = '1.0.0.1'; Host = 'pc:8444'; Origin = ''; Auth = "Bearer $t"; Query = @{} }
         $r.Text | Should -Match '"params":\['
     }
     It 'Probelauf (Schalter an) braucht weder Kuerzel noch PIN' {
@@ -337,7 +337,8 @@ Describe 'Fernbedienung: Sicherheit (Katalog lesen)' {
             @($d.tenants)[1].err | Should -BeLike '*kein Zugriff*'
             @($d.cells).Count | Should -Be 1
             @($d.cells)[0].c | Should -Be 3
-            (@(@($d.cells)[0].Keys) -join ',') | Should -Be 't,r,s,x,c,d'
+            (@(@($d.cells)[0].Keys) -join ',') | Should -Be 't,r,s,x,c,i,d'
+            @($d.cells)[0].i | Should -BeFalse
             $d.total | Should -Be 2
             # ausgeblendeter Grad wird nicht geprueft
             $d2 = Get-HURemoteSecData $S ([pscustomobject]@{}) @() @('Mittel') @()
@@ -564,7 +565,7 @@ Describe 'Fernbedienung: Webseite' {
         $a | Should -Not -Be $b
     }
     It 'QR-Code fuer die Adresse' {
-        $q = ConvertTo-HURQrMatrix 'https://192.168.1.20:8444/#c=123456'
+        $q = ConvertTo-HURQrMatrix 'https://1.0.0.1:8444/#c=123456'
         $q.Size | Should -BeGreaterThan 20
     }
 }

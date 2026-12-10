@@ -45,20 +45,14 @@
         <Border Grid.Row="0" Background="#252526" CornerRadius="4" Padding="10" Margin="0,0,0,6">
             <DockPanel>
                 <Button x:Name="apBtnLaden" DockPanel.Dock="Right" VerticalAlignment="Center" Content="Laden" Width="100" Background="#1976D2" Style="{StaticResource DarkButton}"
-                        ToolTip="Uebersicht/Tags: markierte Tenants lesen. Hash-Archiv/Ausscheiden: Geraete des gewaehlten Tenants lesen. Aufnehmen: Tags, Gruppen, Profile und Rechte des Tenants lesen. Aendert nichts."/>
+                        ToolTip="Uebersicht und Tags: die angehakten Tenants lesen.&#x0a;Hash-Archiv und Ausscheiden: Geraete des einen angehakten Tenants lesen.&#x0a;Aufnehmen: Tags, Gruppen, Profile und Rechte des einen angehakten Tenants lesen.&#x0a;Aendert nichts."/>
                 <StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                         <TextBlock Text="Autopilot" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center"/>
                         <TextBlock x:Name="apTxtVersion" FontSize="10" Foreground="#4CAF50" VerticalAlignment="Center" Margin="8,1,0,0"/>
                     </StackPanel>
                     <WrapPanel x:Name="apTenants" Margin="0,2,0,0"
-                               ToolTip="Uebersicht und Tags &amp; Gruppen: mehrere Tenants gleichzeitig"/>
-                    <StackPanel x:Name="apEinTenant" Orientation="Horizontal" Margin="0,2,0,0" Visibility="Collapsed">
-                        <TextBlock Text="Tenant" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                        <ComboBox x:Name="apCmbTenant" Style="{StaticResource DarkComboBox}" Width="180"
-                                  ToolTip="Hash-Archiv, Aufnehmen und Ausscheiden arbeiten immer in einem Tenant - die Auswahl gilt fuer alle drei Reiter"/>
-                        <TextBlock Text="gilt fuer Hash-Archiv, Aufnehmen und Ausscheiden" Style="{StaticResource HintText}" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                    </StackPanel>
+                               ToolTip="Tenants fuer alle Reiter.&#x0a;Uebersicht und Tags &amp; Gruppen: einer oder mehrere.&#x0a;Aufnehmen, Ausscheiden und Hash-Archiv: genau einer."/>
                     <Border x:Name="apRechteBanner" Visibility="Collapsed" Background="#4A3B12" CornerRadius="4" Padding="8,4" Margin="0,6,0,0">
                         <DockPanel>
                             <Button x:Name="apBtnRechte" DockPanel.Dock="Right" Content="Rechte erteilen ..." Background="#B85C00" Style="{StaticResource DarkButton}" FontSize="11" Margin="10,0,0,0" VerticalAlignment="Center"
@@ -148,6 +142,7 @@
 
             <!-- Aufnehmen (Stufe 3) -->
             <TabItem Header="Aufnehmen" Style="{StaticResource DarkTabItem}">
+                <Grid>
                 <DockPanel Margin="0,6,0,0">
                     <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                         <Ellipse x:Name="apDotAuf" Width="10" Height="10" Fill="#4CAF50" Margin="0,0,6,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="laeuft ..."/>
@@ -220,8 +215,14 @@
                         </DataGrid.Columns>
                     </DataGrid>
                 </DockPanel>
+                    <!-- Hinweis statt Inhalt, wenn oben nicht genau ein Tenant angehakt ist -->
+                    <Border x:Name="apEinHinweisAuf" Visibility="Collapsed" Background="#1E1E1E" Margin="0,6,0,0">
+                        <TextBlock x:Name="apTxtEinHinweisAuf" Style="{StaticResource HintText}" FontSize="13" Margin="12" TextWrapping="Wrap"/>
+                    </Border>
+                </Grid>
             </TabItem>
             <TabItem Header="Ausscheiden" Style="{StaticResource DarkTabItem}">
+                <Grid>
                 <Grid Margin="0,6,0,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -284,7 +285,11 @@
                                 <Button x:Name="apBtnAusIntune" Content="Intune-Eintrag loeschen ..." Background="#B85C00" Style="{StaticResource DarkButton}" Margin="0,0,8,0"
                                         ToolTip="Fuer markierte Vorgaenge mit erledigtem Wipe den Intune-Eintrag loeschen (Entra-Objekt bleibt)"/>
                                 <Button x:Name="apBtnAusPaket" Content="Pakete fuer Eltern ..." Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11" Margin="0,0,8,0"
-                                        ToolTip="Fuer markierte Vorgaenge je Geraet ein ZIP (Protokoll, Import-CSV fuer die neue Schule, Hinweis fuer die Eltern) plus Uebersicht und Mailtext - ohne BitLocker-Schluessel"/>
+                                        ToolTip="Pakete fuer die markierten Vorgaenge erstellen:&#x0a;- je Geraet ein Ordner Nachname_Vorname_Seriennummer&#x0a;- darin der Mail-Entwurf (Doppelklick oeffnet ihn in Outlook, ZIP haengt dran) und das ZIP&#x0a;- im ZIP: Protokoll, Import-CSV, Hinweis fuer die Eltern (mit BitLocker-Schluessel, wenn lesbar)&#x0a;- dazu Uebersicht und Sammel-ZIP fuer den Kustoden&#x0a;&#x0a;Rechtsklick: Mailvorlage bearbeiten oder auf Standard zuruecksetzen"/>
+                                <Button x:Name="apBtnAusPaketZiel" Content="Ziel: Standard" Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11" Margin="0,0,8,0" MaxWidth="180"
+                                        ToolTip="Zielordner fuer die Pakete dieses Tenants waehlen"/>
+                                <Button x:Name="apBtnAusPaketOrdner" Content="Pakete-Ordner" Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11" Margin="0,0,8,0"
+                                        ToolTip="Neuesten Ordner mit Paketen fuer Eltern des gewaehlten Tenants oeffnen"/>
                                 <Button x:Name="apBtnAusOrdner" Content="Protokolle ..." Background="#3E3E42" Style="{StaticResource DarkButton}" FontSize="11"
                                         ToolTip="Ordner mit Ausscheidungsprotokollen und Import-CSV oeffnen"/>
                             </StackPanel>
@@ -305,8 +310,14 @@
                         </DataGrid>
                     </DockPanel>
                 </Grid>
+                    <!-- Hinweis statt Inhalt, wenn oben nicht genau ein Tenant angehakt ist -->
+                    <Border x:Name="apEinHinweisAus" Visibility="Collapsed" Background="#1E1E1E" Margin="0,6,0,0">
+                        <TextBlock x:Name="apTxtEinHinweisAus" Style="{StaticResource HintText}" FontSize="13" Margin="12" TextWrapping="Wrap"/>
+                    </Border>
+                </Grid>
             </TabItem>
             <TabItem Header="Hash-Archiv" Style="{StaticResource DarkTabItem}">
+                <Grid>
                 <DockPanel Margin="0,6,0,0">
                     <!-- Zeile 1: Hashes ins Archiv bringen -->
                     <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
@@ -361,6 +372,11 @@
                         </DataGrid.Columns>
                     </DataGrid>
                 </DockPanel>
+                    <!-- Hinweis statt Inhalt, wenn oben nicht genau ein Tenant angehakt ist -->
+                    <Border x:Name="apEinHinweisArchiv" Visibility="Collapsed" Background="#1E1E1E" Margin="0,6,0,0">
+                        <TextBlock x:Name="apTxtEinHinweisArchiv" Style="{StaticResource HintText}" FontSize="13" Margin="12" TextWrapping="Wrap"/>
+                    </Border>
+                </Grid>
             </TabItem>
         </TabControl>
 

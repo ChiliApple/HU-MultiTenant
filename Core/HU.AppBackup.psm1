@@ -265,9 +265,9 @@ function Unprotect-HUAppBackupBytes {
 
 # ================================================================== Inhalt (feste Positivliste) ==================================================================
 # Name in der Sicherung -> Ziel. Nur diese Namen werden gesichert und wiederhergestellt (070).
-# Teams-Ziele (Webhook-Adressen, Udo 27.10.): nicht die DPAPI-Datei, sondern entschluesselt als special/teams-ziele.json
+# Teams-Ziele (Webhook-Adressen, Betreiber 27.10.): nicht die DPAPI-Datei, sondern entschluesselt als special/teams-ziele.json
 #      INNERHALB der verschluesselten Sicherung; beim Wiederherstellen ueber HU.Notify neu verschluesselt (SpecialHandler).
-# Nie: *.cred, notify-targets.json (Datei, DPAPI), remote-marks.json (070 B1, Udo), remote-devices.json, remote-pin.json, remote-push.json,
+# Nie: *.cred, notify-targets.json (Datei, DPAPI), remote-marks.json (070 B1, Betreiber), remote-devices.json, remote-pin.json, remote-push.json,
 #      muster-rechte-*.json, katalog\, addons\ (Zugangsschluessel), Logs, Programmdateien, Zertifikate.
 $script:HUAbConfigFiles  = @('settings.json', 'quick-snippets.json', 'remediations.json', 'apps.json', 'teams-jobs.json')
 $script:HUAbAppDataFiles = @('ui-state.json', 'remote.json', 'notify-categories.json')
@@ -293,6 +293,9 @@ $script:HUAbAreaOf = [ordered]@{
 $script:HUAbWuDirs = @('WinUpdates-Vorlagen', 'WinUpdates-vorher')
 $script:HUAbWuFileRx = '^[A-Za-z0-9 ._()+-]{1,120}\.json$'
 $script:HUAbSpecial = @{ 'special/teams-ziele.json' = 'notify-targets.json' }
+# Daten von Zusatzmodulen, die NICHT gesichert werden (Pfad unter AddonData, mit /). Nur beim Sichern, Wiederherstellen bleibt gleich.
+# Autopilot: Pakete fuer Eltern enthalten BitLocker-Schluessel im Klartext (ZIP und Mail-Entwurf); Protokolle und Archiv bleiben gesichert.
+$script:HUAbAddonAusschluss = @('^Autopilot/Ausscheiden/[^/]+/[^/]+/Pakete_[^/]*/')
 $script:HUAbFileRx = '^HU-Sicherung_[A-Za-z0-9-]{1,40}_\d{4}-\d{2}-\d{2}_\d{6}\.husicherung$'
 # 071 B3: alles wird beim Lesen im Speicher gehalten -> Gesamtgrenze 2 GB
 $script:HUAbLimits = @{ Files = 200000; EntryBytes = 512MB; TotalBytes = 2GB }
@@ -375,6 +378,7 @@ function Get-HUAppBackupSources {
         $base = (Get-Item -LiteralPath $ad).FullName.TrimEnd('\', '/')
         foreach ($i in @(Get-HUAbFiles $ad)) {
             $rel = $i.FullName.Substring($base.Length + 1).Replace([IO.Path]::DirectorySeparatorChar, '/')
+            if (@($script:HUAbAddonAusschluss | Where-Object { $rel -match $_ }).Count) { continue }
             $n = "appdata/AddonData/$rel"
             if (Resolve-HUAppBackupTarget $n $AppRoot $DataRoot '') { & $add $n $i.FullName }
         }
@@ -710,7 +714,7 @@ function Remove-HUAppBackupPassword([string]$DataRoot) { Remove-Item -LiteralPat
 function Test-HUAppBackupDue {
     <#
         Automatik faellig? $Mode 'aus'|'taeglich'|'woechentlich', $Last = Zeitpunkt der letzten erfolgreichen Sicherung.
-        Nach Kalendertagen (Udo 27.10.): taeglich = heute noch keine Sicherung, woechentlich = seit 7 Kalendertagen keine.
+        Nach Kalendertagen (Betreiber 27.10.): taeglich = heute noch keine Sicherung, woechentlich = seit 7 Kalendertagen keine.
         So bleibt der Zeitpunkt stabil - beim ersten Start des Tages bzw. kurz nach Mitternacht, wenn die App durchlaeuft.
     #>
     param([string]$Mode, [object]$Last, [datetime]$Now = (Get-Date))

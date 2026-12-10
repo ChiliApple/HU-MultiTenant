@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "stand": "2026-11-17",
+  "stand": "2026-12-04",
   "hinweis": "Menuenamen wie in der englischen Portal-Oberflaeche und in Microsoft Learn. Massgeblich ist der verlinkte Learn-Artikel; Microsoft benennt Menues gelegentlich um.",
   "rules": {
     "A01": {
@@ -108,7 +108,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/groups-remove-assignment"
         }
       ],
-      "checked": "2026-10-21"
+      "checked": "2026-12-04"
     },
     "A09": {
       "portal": "entra",
@@ -116,7 +116,7 @@
       "steps": [
         "Entra ID > Authentication methods > Activity > Registration > \"Users capable of Azure multifactor authentication\" anklicken und nach \"Not Capable\" filtern; Admin-Konten heraussuchen.",
         "Betroffene Admins melden sich an und registrieren unter https://aka.ms/mysecurityinfo eine Methode (z. B. Microsoft Authenticator oder Passkey).",
-        "Kommt der Admin nicht weiter: Entra ID > Users > Benutzer > Authentication methods > Add authentication method > \"Temporary Access Pass\" (fuer Admins braucht das die Rolle Privileged Authentication Administrator).",
+        "Kommt der Admin nicht weiter: Entra ID > Users > Benutzer > Authentication methods > Add authentication method > \"Temporary Access Pass\" (fuer Admins braucht das die Rolle Privileged Authentication Administrator). Voraussetzung: \"Temporary Access Pass\" ist unter Authentication methods > Policies aktiviert und der Benutzer dort eingeschlossen.",
         "Der Bericht aktualisiert sich mit bis zu 36 Stunden Verzoegerung; danach erneut pruefen.",
         "Notfallkonten (V1) zaehlt die Regel bewusst nicht mit."
       ],
@@ -130,7 +130,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-temporary-access-pass#create-a-temporary-access-pass"
         }
       ],
-      "checked": "2026-10-21"
+      "checked": "2026-12-04"
     },
     "A14": {
       "portal": "entra",
@@ -223,7 +223,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/recommendation-renew-expiring-application-credential#action-plan"
         }
       ],
-      "checked": "2026-10-21"
+      "checked": "2026-12-04"
     },
     "A21": {
       "portal": "entra",
@@ -296,7 +296,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-session-lifetime#configuring-authentication-session-controls"
         }
       ],
-      "checked": "2026-11-03",
+      "checked": "2026-12-04",
       "note": "Ist \"Remember MFA on trusted devices\" eingeschaltet, empfiehlt Learn, es vor der Sign-in frequency abzuschalten, da beide zusammen unerwartete Abfragen ausloesen koennen."
     },
     "A24": {
@@ -338,7 +338,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-old-require-mfa-admin-portals#create-a-conditional-access-policy"
         }
       ],
-      "checked": "2026-10-21"
+      "checked": "2026-12-04"
     },
     "A26": {
       "portal": "entra",
@@ -363,7 +363,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/external-id/user-properties#invitation-redemption"
         }
       ],
-      "checked": "2026-10-21"
+      "checked": "2026-12-04"
     },
     "A27": {
       "portal": "entra",
@@ -419,7 +419,7 @@
       "path": "Entra admin center > Entra ID > Roles & admins",
       "steps": [
         "Info-Regel: PIM braucht Entra ID P2 oder Entra ID Governance (P2 ist z. B. in Microsoft 365 E5/A5 enthalten); mit nur P1 ist PIM nicht verfuegbar.",
-        "Bei Kauf: Lizenzen fuer alle Benutzer mit berechtigten (eligible) oder zeitlich begrenzten Rollen, fuer Genehmiger von Aktivierungen und fuer Access-Review-Pruefer einplanen.",
+        "Bei Kauf: Lizenzen fuer alle Benutzer mit berechtigten (eligible) oder zeitlich begrenzten Rollen bzw. Mitgliedschaften oder Besitz in Gruppen (PIM for Groups), fuer Genehmiger von Aktivierungen und fuer Access-Review-Pruefer einplanen.",
         "Ersatz mit P1: Entra ID > Roles & admins > Rolle (z. B. Global Administrator) anklicken > Assignments und die Zuweisungen regelmaessig pruefen.",
         "Zum Dokumentieren: Roles & admins > All roles > \"Download assignments\" (CSV aller aktiven Zuweisungen); je Benutzer unter Users > Benutzer > Assigned roles (direkt oder ueber Gruppe)."
       ],
@@ -433,7 +433,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/view-assignments#list-role-assignments-with-tenant-scope"
         }
       ],
-      "checked": "2026-10-21",
+      "checked": "2026-12-04",
       "note": "Laeuft eine P2- bzw. Governance-Lizenz ab, werden berechtigte (eligible) Rollenzuweisungen entfernt; dauerhafte aktive Zuweisungen bleiben."
     },
     "A30": {
@@ -453,7 +453,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-risk-based-sign-in#enable-with-conditional-access-policy"
         }
       ],
-      "checked": "2026-10-21",
+      "checked": "2026-12-04",
       "note": "Anmelderisiko in Conditional Access braucht Entra ID P2; mit nur P1 ist die Regel nicht erfuellbar, dann helfen MFA fuer alle, Legacy-Auth- und Geraetecode-Flow-Block."
     },
     "A31": {
@@ -540,7 +540,7 @@
           "url": "https://learn.microsoft.com/en-us/powershell/module/sharepoint-online/set-spotenant"
         }
       ],
-      "checked": "2026-11-03"
+      "checked": "2026-12-04"
     },
     "A35": {
       "portal": "m365",
@@ -691,8 +691,8 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement"
         }
       ],
-      "checked": "2026-11-03",
-      "note": "Microsoft stellt die eigene SMS-/Sprachzustellung ab 1. Februar 2027 ein, fuer Global Administrators und externe Benutzer ab 1. Juli 2027."
+      "checked": "2026-12-04",
+      "note": "Microsoft stellt die eigene SMS-/Sprachzustellung ab 1. Februar 2027 ein, fuer Global Administrators und externe Benutzer ab 1. Juli 2027 (interne Gaeste schon ab 1. Februar 2027)."
     },
     "A41": {
       "portal": "entra",
@@ -861,7 +861,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/users/clean-up-stale-guest-accounts"
         }
       ],
-      "checked": "2026-11-03",
+      "checked": "2026-12-04",
       "note": "Access reviews brauchen Microsoft Entra ID Governance oder Entra Suite, nicht in P1 enthalten."
     },
     "C03": {
@@ -888,7 +888,7 @@
           "url": "https://learn.microsoft.com/en-us/microsoftteams/manage-teams-in-modern-portal"
         }
       ],
-      "checked": "2026-11-03"
+      "checked": "2026-12-04"
     },
     "C04": {
       "portal": "m365",
@@ -913,7 +913,7 @@
           "url": "https://learn.microsoft.com/en-us/microsoft-365/admin/create-groups/ownerless-groups-teams#set-up-the-ownerless-group-or-team-policy"
         }
       ],
-      "checked": "2026-11-03"
+      "checked": "2026-12-04"
     },
     "C05": {
       "portal": "teams",
@@ -961,7 +961,7 @@
           "url": "https://learn.microsoft.com/en-us/microsoftteams/set-up-guests#configure-guest-access-in-the-teams-admin-center"
         }
       ],
-      "checked": "2026-11-03"
+      "checked": "2026-12-04"
     },
     "C07": {
       "portal": "m365",
@@ -983,7 +983,7 @@
           "url": "https://learn.microsoft.com/en-us/microsoft-365/admin/email/create-edit-or-delete-a-security-group#manage-security-groups-in-the-admin-center"
         }
       ],
-      "checked": "2026-11-03",
+      "checked": "2026-12-04",
       "note": "Der Admin, der das einrichtet, und die Mitglieder der erlaubten Gruppe brauchen Microsoft Entra ID P1/P2 oder Microsoft Entra Basic EDU."
     },
     "C08": {
@@ -1010,7 +1010,7 @@
           "url": "https://learn.microsoft.com/en-us/microsoft-365/admin/create-groups/manage-guest-access-in-groups#manage-groups-guest-access"
         }
       ],
-      "checked": "2026-11-03"
+      "checked": "2026-12-04"
     },
     "E01": {
       "portal": "intune",
@@ -1032,7 +1032,7 @@
           "url": "https://learn.microsoft.com/en-us/intune/device-security/compliance/ref-windows-settings"
         }
       ],
-      "checked": "2026-10-21",
+      "checked": "2026-12-04",
       "note": "Eine Richtlinie ohne Zuweisung zaehlt nicht - erst die Zuweisung an eine Gruppe macht sie wirksam."
     },
     "E03": {
@@ -1055,7 +1055,7 @@
           "url": "https://learn.microsoft.com/en-us/intune/device-security/compliance/monitor-policy#device-compliance-dashboard"
         }
       ],
-      "checked": "2026-10-21"
+      "checked": "2026-12-04"
     },
     "E04": {
       "portal": "intune",
@@ -1081,7 +1081,7 @@
           "url": "https://learn.microsoft.com/en-us/troubleshoot/mem/intune/device-protection/troubleshoot-bitlocker-admin-center"
         }
       ],
-      "checked": "2026-10-21",
+      "checked": "2026-12-04",
       "note": "Kommen BitLocker-Einstellungen zusaetzlich per GPO, koennen sie der Intune-Richtlinie widersprechen und die Verschluesselung verhindern."
     },
     "E05": {
@@ -1103,7 +1103,7 @@
           "url": "https://learn.microsoft.com/en-us/intune/device-management/reports/overview#devices-without-compliance-policy-organizational"
         }
       ],
-      "checked": "2026-10-21",
+      "checked": "2026-12-04",
       "note": "Wichtig vor allem, wenn bedingter Zugriff \"Require device to be marked as compliant\" verlangt."
     },
     "E06": {
@@ -1125,7 +1125,7 @@
           "url": "https://learn.microsoft.com/en-us/intune/device-security/compliance/create-policy#create-the-policy"
         }
       ],
-      "checked": "2026-10-21",
+      "checked": "2026-12-04",
       "note": "Geraete mit aelterer Version werden als noncompliant gemeldet und bekommen einen Hinweis zum Aktualisieren."
     },
     "E07": {
@@ -1147,7 +1147,7 @@
           "url": "https://learn.microsoft.com/en-us/intune/device-updates/windows/ref-update-ring-settings#update-settings"
         }
       ],
-      "checked": "2026-10-21"
+      "checked": "2026-12-04"
     },
     "E08": {
       "portal": "intune",
@@ -1169,7 +1169,7 @@
           "url": "https://learn.microsoft.com/en-us/intune/device-configuration/endpoint-security/disk-encryption"
         }
       ],
-      "checked": "2026-10-21",
+      "checked": "2026-12-04",
       "note": "Vorher keine Drittanbieter-Verschluesselung auf den Geraeten; BitLocker-Einstellungen aus GPOs koennen sich mit der Intune-Richtlinie ueberschneiden."
     },
     "E09": {
@@ -1195,7 +1195,7 @@
           "url": "https://learn.microsoft.com/en-us/defender-endpoint/tamper-protection-windows-configure#configure-tamper-protection-in-microsoft-intune"
         }
       ],
-      "checked": "2026-10-21",
+      "checked": "2026-12-04",
       "note": "Defender-Einstellungen per GPO koennen der Intune-Richtlinie widersprechen; mit aktivem Manipulationsschutz greifen manche lokale/GPO-Aenderungen nicht mehr."
     },
     "E10": {
@@ -1222,7 +1222,7 @@
           "url": "https://learn.microsoft.com/en-us/intune/device-security/security-baselines/ref-windows-mdm-settings"
         }
       ],
-      "checked": "2026-11-03",
+      "checked": "2026-12-04",
       "note": "Eine zugewiesene Sicherheits-Baseline fuer Windows schaltet mit ihren Standardwerten die Firewall bereits ein (\"Enable Domain/Private/Public Network Firewall\" = True)."
     },
     "E11": {
@@ -1245,7 +1245,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/devices/howto-manage-local-admin-passwords#enabling-windows-laps-with-microsoft-entra-id"
         }
       ],
-      "checked": "2026-10-21"
+      "checked": "2026-12-04"
     },
     "E12": {
       "portal": "intune",
@@ -1271,7 +1271,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/devices/manage-stale-devices"
         }
       ],
-      "checked": "2026-10-21"
+      "checked": "2026-12-04"
     },
     "E13": {
       "portal": "intune",
@@ -1364,7 +1364,7 @@
           "url": "https://learn.microsoft.com/en-us/defender-xdr/investigate-alerts#resolve-an-alert"
         }
       ],
-      "checked": "2026-10-21",
+      "checked": "2026-12-04",
       "note": "Die Alarmliste zeigt standardmaessig nur neue und laufende Alarme der letzten sieben Tage - fuer aeltere offene Alarme den Zeitraum erweitern."
     },
     "K01": {
@@ -1511,7 +1511,7 @@
           "url": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-unified-risk#view-compounded-risk"
         }
       ],
-      "checked": "2026-10-21",
+      "checked": "2026-12-04",
       "note": "Vollstaendige Daten erst mit Entra ID P2; mit P1 zeigt das Portal nur eine eingeschraenkte Liste."
     },
     "K07": {
@@ -1618,7 +1618,7 @@
           "url": "https://learn.microsoft.com/en-us/microsoft-365/admin/activity-reports/activity-reports#show-user-group-or-site-details-in-usage-reports"
         }
       ],
-      "checked": "2026-10-21"
+      "checked": "2026-12-04"
     },
     "L01": {
       "portal": "entra",
@@ -1638,11 +1638,15 @@
           "url": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs"
         },
         {
+          "title": "Audit logs oeffnen und filtern (Category, Activity)",
+          "url": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-customize-filter-logs#filter-the-audit-logs"
+        },
+        {
           "title": "Rollenzuweisungen ansehen",
           "url": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/view-assignments"
         }
       ],
-      "checked": "2026-11-17",
+      "checked": "2026-12-04",
       "note": "Ohne Entra ID P1 bewahrt Microsoft das Protokoll nur 7 Tage auf, mit P1 30 Tage."
     },
     "L02": {
@@ -1761,7 +1765,7 @@
       "path": "Domaenencontroller > Active Directory-Benutzer und -Computer > Computer (Spalte Betriebssystem)",
       "steps": [
         "Computerkonten mit Betriebssystem und letzter Anmeldung auflisten (PowerShell am DC): Get-ADComputer -Filter {Enabled -eq $true} -Properties OperatingSystem,OperatingSystemVersion,LastLogonDate | Sort-Object OperatingSystem | Select-Object Name,OperatingSystem,OperatingSystemVersion,LastLogonDate",
-        "Mit den unterstuetzten Versionen vergleichen (Links unten): Windows 10 ausser LTSC und Windows Server 2012 R2 bekommen keine Updates mehr.",
+        "Mit den unterstuetzten Versionen vergleichen (Links unten): Windows 10 ausser LTSC, Windows 10 Enterprise LTSB 2016 (seit 13.10.2026) und Windows Server 2012 R2 bekommen keine Updates mehr. Am 12.01.2027 enden auch Windows Server 2016 und Windows 10 Enterprise LTSC 2021.",
         "Alte Geraete ersetzen oder aktualisieren; nicht mehr genutzte Konten deaktivieren und spaeter loeschen.",
         "In HU-MultiTenant: Details > \"Von Hand geprueft ...\" mit kurzer Notiz bestaetigen."
       ],
@@ -1775,7 +1779,7 @@
           "url": "https://learn.microsoft.com/en-us/windows/release-health/windows-server-release-info"
         }
       ],
-      "checked": "2026-11-03"
+      "checked": "2026-12-04"
     },
     "M03": {
       "portal": "",
@@ -1842,7 +1846,7 @@
           "url": "https://learn.microsoft.com/en-us/powershell/module/microsoft.online.sharepoint.powershell/set-spotenant"
         }
       ],
-      "checked": "2026-10-26"
+      "checked": "2026-12-04"
     },
     "H01": {
       "title": "Kennwoerter laufen nie ab (nur reine Cloud-Konten)",
@@ -1959,7 +1963,7 @@
           "url": "https://learn.microsoft.com/en-us/defender-office-365/preset-security-policies"
         }
       ],
-      "checked": "2026-11-02"
+      "checked": "2026-12-04"
     },
     "H07": {
       "title": "Teams: Gastzugriff festlegen",

@@ -149,7 +149,15 @@ function Invoke-InactiveUsersReport {
     }
     $allUsers = Invoke-GraphRequestAll -Token $Token `
         -Endpoint "/users?`$select=$selectFields" `
-        -TenantKey $TenantKey -Settings (Get-Settings)
+        -TenantKey $TenantKey -Settings (Get-Settings) -ErrorAction SilentlyContinue -ErrorVariable usersErr
+
+    # Fehlgeschlagener oder unvollstaendiger Abruf: abbrechen, sonst stuenden nicht gelesene Benutzer als fehlend
+    # bzw. die gelesenen als vollstaendige Liste im Bericht
+    if (@($usersErr).Count -gt 0) {
+        $usersErrText = "$(@($usersErr)[0].Exception.Message)"
+        Write-HULog -Message "Benutzer nicht vollstaendig lesbar - Bericht abgebrochen: $usersErrText" -Level 'ERROR' -Tenant $TenantKey
+        return [PSCustomObject]@{ Success = $false; Error = "Benutzer nicht vollstaendig lesbar: $usersErrText" }
+    }
 
     if (-not $allUsers -or @($allUsers).Count -eq 0) {
         Write-HULog -Message 'Keine User im Tenant gefunden.' -Level 'WARN' -Tenant $TenantKey

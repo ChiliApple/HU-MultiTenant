@@ -236,7 +236,7 @@ function Start-HUAppBackupNow([switch]$FromDialog, [switch]$Auto) {
     try { $src = @(Get-HUAppBackupSources -AppRoot $script:AppRoot -DataRoot $dr -BackupRoot $bk -IncludeMuster:$muster -IncludeTenantBackups:$tenant) }
     catch { if (-not $Auto) { Show-HUMessage "Dateien nicht ermittelbar: $($_.Exception.Message)" -Icon Error -Owner $owner }; return }
     $mods = @(Get-HUAbModuleList (Get-HUAddonsDir))
-    # Teams-Ziele (Udo 27.10.): entschluesselt nur innerhalb der verschluesselten Sicherung
+    # Teams-Ziele (Betreiber 27.10.): entschluesselt nur innerhalb der verschluesselten Sicherung
     $extra = @{}
     try {
         $nc = Get-HUNotifyConfig
@@ -435,7 +435,7 @@ function Complete-HUAppBackupOpen($o, $a) {
     $notes.Add('Freigaben der Fernbedienung und gekoppelte Handys sind nicht in der Sicherung - bei Bedarf neu erteilen bzw. koppeln.')
     # ab jetzt nichts mehr aus dem Speicher zurueckschreiben (Fensterzustand, Apps, Wartung beim Beenden)
     $script:AbRestored = $true
-    # 071 B1 (Udo: immer neu starten): jeder offene Stand im Speicher (Einstellungen, Snippets, Teams, Zusatzmodule) wuerde sonst
+    # 071 B1 (Betreiber: immer neu starten): jeder offene Stand im Speicher (Einstellungen, Snippets, Teams, Zusatzmodule) wuerde sonst
     # den wiederhergestellten ueberschreiben - deshalb ohne Wahl neu starten; das Einstellungsfenster schliesst ohne Speichern
     Show-HUMessage "$($w.Written) Datei(en) wiederhergestellt.`n`n$(@($notes | ForEach-Object { "- $_" }) -join "`n")`n`nHU-MultiTenant startet jetzt neu, damit der wiederhergestellte Stand gilt." 'Wiederherstellen' -Owner $owner
     Write-HULogInfo 'Wiederhergestellt - HU-MultiTenant startet neu.'

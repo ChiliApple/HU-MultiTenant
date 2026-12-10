@@ -62,6 +62,8 @@ function Invoke-TemplateAction {
 
         # Lesen: Invoke-GraphRequestAll liefert bei einer Listen-Abfrage alle Eintraege. Bricht eine Seite ab,
         # kommen die bisherigen Eintraege plus eine Warnung - deshalb mit -WarningVariable abfangen.
+        # Zusaetzlich erzeugt ein unvollstaendiger Abruf einen Fehler: mit -ErrorAction Stop bricht der Aufruf ab,
+        # die Auswertung ueber -WarningVariable funktioniert weiter.
         $wv = $null
         $daten = @(Invoke-GraphRequestAll -Token $Token -Endpoint '/deviceManagement/managedDevices?$select=deviceName' -TenantKey $TenantKey -WarningVariable wv -WarningAction SilentlyContinue)
         if ($wv) { throw "Abfrage unvollstaendig: $($wv -join ' | ')" }

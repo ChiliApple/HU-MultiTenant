@@ -344,10 +344,12 @@ function Invoke-EnterpriseAppInventory {
         Write-HULog -Message "[$fn] Lade Service Principals ..." -Level 'INFO' -Tenant $TenantKey
         $spSelect = 'id,appId,displayName,appOwnerOrganizationId,servicePrincipalType,accountEnabled,appRoleAssignmentRequired,createdDateTime,verifiedPublisher,signInAudience,preferredSingleSignOnMode'
         $okSp = $true
-        $allSp = Get-HUPaged -Ep "/servicePrincipals?`$select=$spSelect&`$top=999" -Tk $TenantKey -St $settings -OkRef ([ref]$okSp)
-        if (-not $okSp -and $allSp.Count -eq 0) {
-            Write-HULog -Message "[$fn] Service Principals nicht lesbar." -Level 'ERROR' -Tenant $TenantKey
-            return [PSCustomObject]@{ Success = $false; Error = 'Service Principals nicht lesbar' }
+        $spErr = ''
+        $allSp = Get-HUPaged -Ep "/servicePrincipals?`$select=$spSelect&`$top=999" -Tk $TenantKey -St $settings -OkRef ([ref]$okSp) -ErrRef ([ref]$spErr)
+        # auch ein Teilergebnis abbrechen: sonst fehlen Apps still in der Inventur
+        if (-not $okSp) {
+            Write-HULog -Message "[$fn] Service Principals nicht vollstaendig lesbar ($($allSp.Count) gelesen, $spErr) - Inventur abgebrochen." -Level 'ERROR' -Tenant $TenantKey
+            return [PSCustomObject]@{ Success = $false; Error = "Service Principals nicht vollstaendig lesbar: $spErr" }
         }
         Write-HULog -Message "[$fn] Service Principals gesamt: $($allSp.Count)" -Level 'OK' -Tenant $TenantKey
 
@@ -386,6 +388,8 @@ function Invoke-EnterpriseAppInventory {
 
         # 4. Pro App auswerten
         $appRoleCache = @{}
+        $appRoleFailed = @{}
+        $lesefehlerApps = 0
         $rows = @()
         $processed = 0
         $totalToProcess = @($allSp | Where-Object { $_.servicePrincipalType -eq 'Application' -and -not ($msTenants -contains $_.appOwnerOrganizationId) }).Count
@@ -427,18 +431,28 @@ function Invoke-EnterpriseAppInventory {
 
             # Application Permissions
             $appPerms = @()
+            $permsLesefehler = ''
             $okA = $true
             $ara = Get-HUPaged -Ep "/servicePrincipals/$($sp.id)/appRoleAssignments" -Tk $TenantKey -St $settings -OkRef ([ref]$okA)
+            if (-not $okA) { $permsLesefehler = 'App-Rechte nicht lesbar' }
             foreach ($a in $ara) {
-                if (-not $appRoleCache.ContainsKey($a.resourceId)) {
+                if ($appRoleFailed.ContainsKey($a.resourceId)) { $permsLesefehler = 'Rechtenamen nicht lesbar' }
+                elseif (-not $appRoleCache.ContainsKey($a.resourceId)) {
                     $map = @{}
                     $res = Invoke-GraphRequestWithRetry -Token $Token -TenantKey $TenantKey -Settings $settings -Endpoint "/servicePrincipals/$($a.resourceId)?`$select=appRoles"
                     if (-not ($res.PSObject.Properties.Name -contains 'IsError' -and $res.IsError)) {
                         foreach ($r in $res.appRoles) { $map[$r.id] = $r.value }
+                        $appRoleCache[$a.resourceId] = $map
                     }
-                    $appRoleCache[$a.resourceId] = $map
+                    else {
+                        # keine leere Zuordnung zwischenspeichern (die Rechte folgender Apps blieben sonst still ohne Namen),
+                        # sondern den Fehler: jede App dieser Ressource bekommt so den Hinweis
+                        $appRoleFailed[$a.resourceId] = 1
+                        $permsLesefehler = 'Rechtenamen nicht lesbar'
+                    }
                 }
-                $name = $appRoleCache[$a.resourceId][$a.appRoleId]
+                $name = $null
+                if ($appRoleCache.ContainsKey($a.resourceId)) { $name = $appRoleCache[$a.resourceId][$a.appRoleId] }
                 if ($name) { $appPerms += $name } else { $appPerms += $a.appRoleId }
             }
 
@@ -452,13 +466,23 @@ function Invoke-EnterpriseAppInventory {
                 elseif ($risiko.Count -gt 0) { 'Kritisch' }
                 elseif ($tenantWeit -eq 'JA' -and $scopes) { 'Erhoeht' }
                 else { '' }
+            # Rechte nicht (vollstaendig) lesbar: keine Entwarnung durch eine leere Risikoklasse
+            if ($permsLesefehler -and -not $risikoklasse) { $risikoklasse = 'unbekannt' }
+            if ($permsLesefehler) { $lesefehlerApps++ }
 
             # Besitzer
             $owners = ''
+            $ownersLesefehler = $false
             if ($BesitzerAbrufen -eq 'Ja') {
                 $okO = $true
                 $ow = Get-HUPaged -Ep "/servicePrincipals/$($sp.id)/owners" -Tk $TenantKey -St $settings -OkRef ([ref]$okO)
                 $owners = (($ow | ForEach-Object { if ($_.userPrincipalName) { $_.userPrincipalName } else { $_.displayName } }) -join '; ')
+                if (-not $okO) {
+                    # Lesefehler ist nicht "ohne Besitzer"
+                    $ownersLesefehler = $true
+                    $owners = $(if ($owners) { "$owners; (nicht vollstaendig lesbar)" } else { 'nicht lesbar' })
+                    if (-not $permsLesefehler) { $lesefehlerApps++ }
+                }
             }
 
             # Letzter Sign-in (Max ueber alle Aktivitaetstypen)
@@ -502,13 +526,17 @@ function Invoke-EnterpriseAppInventory {
                 IstInaktiv        = $istInaktiv
                 TenantWeitConsent = $tenantWeit
                 DelegiertScopes   = $scopes
-                AppPermissions    = ($appPerms -join ', ')
+                AppPermissions    = $(if ($permsLesefehler) { (@("($permsLesefehler)") + $appPerms) -join ', ' } else { $appPerms -join ', ' })
                 RisikoTreffer     = ($risiko -join ', ')
                 IstDuplikat       = ''
                 Besitzer          = $owners
-                OhneBesitzer      = $(if ($BesitzerAbrufen -eq 'Ja' -and -not $owners) { 'JA' } else { 'nein' })
+                OhneBesitzer      = $(if ($ownersLesefehler) { 'unbekannt' } elseif ($BesitzerAbrufen -eq 'Ja' -and -not $owners) { 'JA' } else { 'nein' })
                 ObjektId          = $sp.id
             }
+        }
+
+        if ($lesefehlerApps -gt 0) {
+            Write-HULog -Message "[$fn] Bei $lesefehlerApps App(s) waren Rechte oder Besitzer nicht lesbar - Spalten zeigen dort 'nicht lesbar' bzw. 'unbekannt'." -Level 'WARN' -Tenant $TenantKey
         }
 
         # Duplikate markieren (nach displayName, nur Eigen/Fremd)

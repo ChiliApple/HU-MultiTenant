@@ -269,6 +269,9 @@ function Start-HUQSRun([switch]$Selection) {
 
     # Parameter (Felder ueber dem Editor)
     try { Update-HUQSParamPanel; $pv = Get-HUQSParamValues } catch { Show-HUMessage "$($_.Exception.Message)" 'Parameter' -Icon Warning; return }
+    # Geschuetzte Namen (TenantKey, Token, Settings, __... , true ...) wuerden Laufvariablen ueberschreiben - vor dem Start ablehnen
+    $pnErr = Get-HUQSParamNameError (@($script:QSParamDefs) + @(@($pv.Keys) | ForEach-Object { "$_" }))
+    if ($pnErr) { Write-QSOutput "[ERROR] $pnErr - Lauf nicht gestartet. Bitte die @param-Zeile umbenennen." '#F44336'; Show-HUMessage "$pnErr.`n`nDer Lauf wurde nicht gestartet. Bitte die @param-Zeile im Snippet umbenennen." 'Parameter' -Icon Warning; return }
     $names = @($tenants | ForEach-Object { $k = $_; $t = $script:Settings.tenants | Where-Object { $_.key -eq $k } | Select-Object -First 1; if ($t) { "$($t.displayName)" } else { $k } })
     if (Test-HUQSLiveRun $script:QSParamDefs $pv) {
         if (-not (Confirm-HU "ECHTER LAUF - Aenderungen werden ausgefuehrt!`n`nSnippet: $(if ($script:QS_Current) { $script:QS_Current } else { '(Editor)' })`nTenants: $($names -join ', ')`n`nFortfahren?" 'Quick Script - Live' -Warning)) { return }

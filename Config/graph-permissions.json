@@ -36,7 +36,7 @@
     { "name": "DeviceManagementManagedDevices.ReadWrite.All", "default": false, "why": "Zusatzmodul Autopilot: Intune-Eintrag eines ausgeschiedenen Geraets loeschen" },
     { "name": "DeviceManagementScripts.Read.All", "default": true, "why": "Reiter Wartung: In Intune und Ergebnisse lesen; Zusatzmodul Autopilot: Ergebnisse des Wartungspakets HU-AP-Hash abholen" },
     { "name": "Group.Create", "default": false, "why": "Zusatzmodul Autopilot: dynamische Gruppe fuer einen Group Tag anlegen (nur neue Gruppen, aendert keine bestehenden)" },
-    { "name": "BitlockerKey.Read.All", "default": false, "why": "Zusatzmodul Autopilot: Zurueckziehen - BitLocker-Wiederherstellungsschluessel fuer die Uebergabe lesen (jeder Abruf steht im Entra-Ueberwachungsprotokoll)" }
+    { "name": "BitlockerKey.Read.All", "default": false, "why": "Zusatzmodul Autopilot: BitLocker-Wiederherstellungsschluessel fuer die Uebergabe beim Zurueckziehen und fuer die Pakete fuer Eltern lesen (jeder Abruf steht im Entra-Ueberwachungsprotokoll)" }
   ],
   "verteilen": [ "DeviceManagementApps.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementManagedDevices.PrivilegedOperations.All" ],
   "risky": [
