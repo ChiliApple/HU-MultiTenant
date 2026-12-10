@@ -728,7 +728,7 @@ Vor Auslieferung prüfen:
 | Oberfläche meldet „Fertig“, obwohl es fehlschlug | `catch` ohne `throw` (`Success = $false` wird nicht gelesen) | im `catch` mit `throw` enden |
 | Extension fehlt in der Liste | erster Blockkommentar ohne `.SYNOPSIS`, oder Schlüssel und Wert in einer Zeile | `.SYNOPSIS` ergänzen, Schlüssel allein in der Zeile |
 | Falsche Funktion gestartet | zweite Funktion mit `Invoke-` in der Datei | Hilfsfunktionen anders benennen |
-| Liste unvollständig, Änderung trotzdem ausgeführt | `Invoke-GraphRequestAll` liefert bei Seitenfehler Teilergebnis + Warnung | `-WarningVariable wv -WarningAction SilentlyContinue`, bei `$wv` `throw` |
+| Liste unvollständig, Änderung trotzdem ausgeführt | `Invoke-GraphRequestAll` liefert bei Seitenfehler Teilergebnis + Warnung. Zusätzlich erzeugt ein unvollständiger Abruf einen Fehler: mit `-ErrorAction Stop` bricht der Aufruf ab | `-WarningVariable wv -WarningAction SilentlyContinue`, bei `$wv` `throw` |
 | Änderung ohne Fehlermeldung fehlgeschlagen | `Invoke-GraphRequest` wirft nicht, liefert `IsError` | Ergebnis prüfen |
 | `Missing permission: X.Read` | Permission ohne `.All` Suffix | `.Read.All` verwenden |
 | Target-Warnung `System.Object[]` | Verschachtelte Arrays (ConvertFrom-Json) | `@($parsed \| ForEach-Object { $_ })` |

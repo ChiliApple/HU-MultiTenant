@@ -109,8 +109,8 @@ Describe 'Zeitlimit: jeder Web-Aufruf im Kern traegt -TimeoutSec' {
 }
 
 Describe 'Paging: unvollstaendiger Abruf gilt nie als vollstaendig' {
-    # "ohne Stop" heisst hier ausdruecklich -ErrorAction Continue: der CI-Lauf setzt ErrorActionPreference Stop,
-    # und das kann auch die Modulfunktion erreichen
+    # "ohne Stop" heisst: kein -ErrorAction am Aufruf. Abbrechend wirkt nur ein ausdrueckliches -ErrorAction Stop,
+    # eine geerbte Voreinstellung Stop (CI-Lauf, PS7-Lauf der Erweiterungen) nicht
     BeforeEach {
         $script:Pages = @{}
         Mock -ModuleName HU.Graph Invoke-GraphRequestWithRetry { $script:Pages[$Endpoint] }
@@ -132,7 +132,7 @@ Describe 'Paging: unvollstaendiger Abruf gilt nie als vollstaendig' {
     It 'Fehler auf Seite 1 ohne Stop: Fehler im Fehlerkanal, Warnung bleibt, leere Liste' {
         $script:Pages['/x'] = New-TestFail 500
         $ev = $null; $wv = $null
-        $r = @(Invoke-GraphRequestAll -Token 't' -Endpoint '/x' -ErrorAction Continue -ErrorVariable ev -WarningVariable wv -WarningAction SilentlyContinue 2>$null)
+        $r = @(Invoke-GraphRequestAll -Token 't' -Endpoint '/x' -ErrorVariable ev -WarningVariable wv -WarningAction SilentlyContinue 2>$null)
         $r.Count | Should -Be 0
         @($ev).Count | Should -Be 1
         "$(@($ev)[0].Exception.Message)" | Should -Match 'fehlgeschlagen'
@@ -148,11 +148,39 @@ Describe 'Paging: unvollstaendiger Abruf gilt nie als vollstaendig' {
         $script:Pages['/x'] = New-TestPage @(1, 2) 'https://graph.microsoft.com/v1.0/x?p=2'
         $script:Pages['https://graph.microsoft.com/v1.0/x?p=2'] = New-TestFail 503
         $ev = $null; $wv = $null
-        $r = @(Invoke-GraphRequestAll -Token 't' -Endpoint '/x' -ErrorAction Continue -ErrorVariable ev -WarningVariable wv -WarningAction SilentlyContinue 2>$null)
+        $r = @(Invoke-GraphRequestAll -Token 't' -Endpoint '/x' -ErrorVariable ev -WarningVariable wv -WarningAction SilentlyContinue 2>$null)
         $r.Count | Should -Be 2
         @($ev).Count | Should -Be 1
         "$(@($ev)[0].Exception.Message)" | Should -Match 'unvollstaendig'
         @($wv).Count | Should -Be 1
+    }
+    It 'aeussere Voreinstellung Stop, kein ausdrueckliches -ErrorAction: Teilergebnis und Fehler, keine Ausnahme' {
+        $script:Pages['/x'] = New-TestPage @(1, 2) 'https://graph.microsoft.com/v1.0/x?p=2'
+        $script:Pages['https://graph.microsoft.com/v1.0/x?p=2'] = New-TestFail 503
+        $script:Pages['/deviceManagement/managedDevices?$top=999'] = New-TestFail 403
+        $erg = & {
+            $ErrorActionPreference = 'Stop'
+            $ev = $null; $wv = $null; $warf = $false; $r = @()
+            try { $r = @(Invoke-GraphRequestAll -Token 't' -Endpoint '/x' -ErrorVariable ev -WarningVariable wv -WarningAction SilentlyContinue 2>$null) } catch { $warf = $true }
+            $warfStop = $false
+            try { $null = Invoke-GraphRequestAll -Token 't' -Endpoint '/x' -ErrorAction Stop -WarningAction SilentlyContinue } catch { $warfStop = $true }
+            $evGeraet = $null; $warfGeraet = $false
+            try { $null = Get-ManagedDevices -Token 't' -ErrorVariable evGeraet -WarningAction SilentlyContinue 2>$null } catch { $warfGeraet = $true }
+            [pscustomobject]@{ Warf = $warf; Anzahl = $r.Count; Fehler = @($ev).Count; Warnungen = @($wv).Count; WarfStop = $warfStop; WarfGeraet = $warfGeraet; FehlerGeraet = @($evGeraet).Count }
+        }
+        $erg.Warf | Should -BeFalse
+        $erg.Anzahl | Should -Be 2
+        $erg.Fehler | Should -Be 1
+        $erg.Warnungen | Should -Be 1
+        $erg.WarfStop | Should -BeTrue
+        $erg.WarfGeraet | Should -BeFalse
+        $erg.FehlerGeraet | Should -BeGreaterOrEqual 1
+    }
+    It 'Hilfsfunktionen reichen ein ausdrueckliches -ErrorAction Stop weiter' {
+        Mock -ModuleName HU.Graph Invoke-GraphRequestWithRetry { New-TestFail 403 }
+        { Get-CompliancePolicies -Token 't' -ErrorAction Stop -WarningAction SilentlyContinue } | Should -Throw '*fehlgeschlagen*'
+        { Get-CompliancePolicyDeviceStatuses -Token 't' -PolicyId 'p1' -ErrorAction Stop -WarningAction SilentlyContinue } | Should -Throw '*fehlgeschlagen*'
+        { Get-MalwareAlerts -Token 't' -ErrorAction Stop -WarningAction SilentlyContinue } | Should -Throw '*fehlgeschlagen*'
     }
     It 'Fehlertext nennt nur den Pfad, nicht den Filter' {
         $script:Pages['/users?$filter=x eq ''a@example.invalid'''] = New-TestFail 403

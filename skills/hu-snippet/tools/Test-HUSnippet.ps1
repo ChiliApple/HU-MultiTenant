@@ -254,7 +254,7 @@ function Test-HUResultHandling($Cmds, $Mutations, [string]$Code, [string]$Pfx) {
     if ($allCalls.Count) {
         $hasWv = @($allCalls | Where-Object { Test-HUHasParam $_ 'WarningVariable' }).Count
         if (-not $hasWv -and $Code -notmatch '3>&1') {
-            Add-Finding 'WARNUNG' $rule $allCalls[0].Extent.StartLineNumber 'Bricht eine Seite der Abfrage ab, liefert Invoke-GraphRequestAll die bis dahin gelesenen Eintraege und nur eine Warnung - mit -WarningVariable wv -WarningAction SilentlyContinue abfangen und bei $wv abbrechen (besonders vor aendernden Aufrufen).'
+            Add-Finding 'WARNUNG' $rule $allCalls[0].Extent.StartLineNumber 'Bricht eine Seite der Abfrage ab, liefert Invoke-GraphRequestAll die bis dahin gelesenen Eintraege und nur eine Warnung - mit -WarningVariable wv -WarningAction SilentlyContinue abfangen und bei $wv abbrechen (besonders vor aendernden Aufrufen). Zusaetzlich erzeugt ein unvollstaendiger Abruf einen Fehler: mit -ErrorAction Stop bricht der Aufruf ab.'
         }
     }
 }
