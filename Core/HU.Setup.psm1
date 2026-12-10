@@ -26,6 +26,9 @@ $script:AppAdminRole = '9b895d92-2cd3-44c7-9d02-a6ac2d5ea5c3'
 $script:GlobalAdminRole = '62e90394-69f5-4237-9190-012177145e10'
 $script:PrivRoleAdminRole = 'e8611ab8-c189-46e8-94e1-60213ab1f814'
 $script:AppTag = 'HU-MultiTenant'
+# Zeitlimits in Sekunden (ohne -TimeoutSec wartet Invoke-RestMethod unter 5.1 ewig auf eine haengende Verbindung)
+$script:SetupTokenTimeoutSec = 60
+$script:SetupGraphTimeoutSec = 300
 
 # ============================================================================
 # Hilfen
@@ -57,8 +60,8 @@ function Invoke-HUSetupGraph {
     for ($i = 1; $i -le $Tries; $i++) {
         try {
             $uri = "https://graph.microsoft.com/v1.0$Path"
-            if ($j) { return (Invoke-RestMethod -Method $Method -Uri $uri -Headers $h -Body ([System.Text.Encoding]::UTF8.GetBytes($j)) -ContentType 'application/json; charset=utf-8' -ErrorAction Stop) }
-            return (Invoke-RestMethod -Method $Method -Uri $uri -Headers $h -ErrorAction Stop)
+            if ($j) { return (Invoke-RestMethod -Method $Method -Uri $uri -Headers $h -Body ([System.Text.Encoding]::UTF8.GetBytes($j)) -ContentType 'application/json; charset=utf-8' -TimeoutSec $script:SetupGraphTimeoutSec -ErrorAction Stop) }
+            return (Invoke-RestMethod -Method $Method -Uri $uri -Headers $h -TimeoutSec $script:SetupGraphTimeoutSec -ErrorAction Stop)
         } catch {
             $e = Get-HUSetupErrorText $_
             if ($i -lt $Tries -and $e -match 'Request_ResourceNotFound|does not reference a valid|does not exist|NotFound|Too ?Many|429|503|ServiceUnavailable') {
@@ -180,7 +183,7 @@ function Receive-HUAdminLogin {
     if ($qs['error']) { $res.Error = "Anmeldung abgelehnt: $($qs['error']) - $((("$($qs['error_description'])") -split "`r?`n")[0])"; return $res }
     if (-not $qs['code']) { $res.Error = 'Kein Code in der Antwort'; return $res }
     $body = @{ client_id = $script:SetupClientId; grant_type = 'authorization_code'; code = $qs['code']; redirect_uri = $Context.Redirect; code_verifier = $Context.Verifier; scope = $script:SetupScopes }
-    try { $t = Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/$($Context.Authority)/oauth2/v2.0/token" -Body $body -ContentType 'application/x-www-form-urlencoded' -ErrorAction Stop }
+    try { $t = Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/$($Context.Authority)/oauth2/v2.0/token" -Body $body -ContentType 'application/x-www-form-urlencoded' -TimeoutSec $script:SetupTokenTimeoutSec -ErrorAction Stop }
     catch { $res.Error = "Anmeldung fehlgeschlagen: $(Get-HUSetupErrorText $_)"; return $res }
     $p = ConvertFrom-HUJwtPayload $t.access_token
     $res.Ok = $true; $res.Token = $t.access_token; $res.Tid = "$($p.tid)"; $res.Upn = "$($p.upn)"; $res.Name = "$($p.name)"; $res.Roles = @($p.wids)
@@ -272,7 +275,7 @@ function Get-HUAppTokenByCert($Cert, [string]$AppId, [string]$TenantId, [int]$Ma
         $i++
         try {
             $a = New-HUClientAssertion -Certificate $Cert -Issuer $AppId -Audience $url
-            $t = Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/x-www-form-urlencoded' -ErrorAction Stop -Body @{
+            $t = Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/x-www-form-urlencoded' -TimeoutSec $script:SetupTokenTimeoutSec -ErrorAction Stop -Body @{
                 client_id = $AppId; grant_type = 'client_credentials'; scope = 'https://graph.microsoft.com/.default'
                 client_assertion_type = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'; client_assertion = $a }
             return [pscustomobject]@{ Token = $t.access_token; Payload = (ConvertFrom-HUJwtPayload $t.access_token) }

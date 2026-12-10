@@ -81,6 +81,10 @@ function Invoke-LicenseOverviewReport {
             # 1. Fetch subscribedSkus
             Write-HULog -Message "Lade SKU-Daten ..." -Level 'INFO' -Tenant $TenantKey
             $skuResponse = Invoke-GraphRequestWithRetry -Token $Token -Endpoint '/subscribedSkus' -TenantKey $TenantKey -Settings (Get-Settings)
+            # schlaegt die Lizenzabfrage fehl, bricht der Bericht ab (sonst gaelten alle Benutzer als unlizenziert)
+            if ($skuResponse -and $skuResponse.PSObject.Properties['IsError'] -and $skuResponse.IsError) {
+                throw "Lizenzen (subscribedSkus) nicht lesbar: $($skuResponse.ErrorMessage)"
+            }
 
             if (-not $skuResponse -or -not $skuResponse.value) {
                 Write-HULog -Message "Keine SKU-Daten verfuegbar" -Level 'WARN' -Tenant $TenantKey
@@ -135,9 +139,10 @@ function Invoke-LicenseOverviewReport {
 
             # 4. Fetch all users with license info
             Write-HULog -Message "Lade User-Daten ..." -Level 'INFO' -Tenant $TenantKey
+            # -ErrorAction Stop: unvollstaendige Benutzerliste bricht den Bericht ab, statt Teilzahlen als vollstaendig zu melden
             $userResponse = Invoke-GraphRequestAll -Token $Token `
                 -Endpoint "/users?`$select=displayName,userPrincipalName,assignedLicenses,accountEnabled,userType" `
-                -TenantKey $TenantKey -Settings (Get-Settings)
+                -TenantKey $TenantKey -Settings (Get-Settings) -ErrorAction Stop
 
             if (-not $userResponse) {
                 Write-HULog -Message "Keine User-Daten verfuegbar" -Level 'WARN' -Tenant $TenantKey

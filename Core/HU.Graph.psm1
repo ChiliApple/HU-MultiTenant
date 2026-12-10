@@ -29,6 +29,10 @@ $script:ApiVersion = 'v1.0'
 $script:DefaultMaxRetries = 3
 $script:DefaultBackoffMs = @(1000, 2000, 4000)  # Exponential Backoff
 
+# Zeitlimit je Graph-Aufruf in Sekunden (ohne -TimeoutSec wartet Invoke-RestMethod unter 5.1 ewig auf eine
+# haengende Verbindung). Grosszuegig, weil einzelne Berichte (z. B. Anmeldungen ueber 30 Tage) mehrere Minuten brauchen.
+$script:GraphTimeoutSec = 300
+
 # HTTP Status Codes die retried werden
 $script:RetryableStatusCodes = @(429, 500, 502, 503, 504)
 
@@ -103,6 +107,7 @@ function Invoke-GraphRequest {
             Uri         = $uri
             Headers     = $headers
             Method      = $Method
+            TimeoutSec  = $script:GraphTimeoutSec
             ErrorAction = 'Stop'
         }
 
@@ -311,6 +316,9 @@ function Invoke-GraphRequestAll {
     .DESCRIPTION
         Sammelt alle Seiten und gibt die kombinierte .value Collection zurück.
         Nutzt intern Invoke-GraphRequestWithRetry.
+        Fehlschlag oder unvollstaendiges Ergebnis (Fehler auf einer Seite, MaxPages erreicht): Warnung (fuer
+        -WarningVariable) UND ein nicht abbrechender Fehler. Mit -ErrorAction Stop wird daraus eine Ausnahme,
+        ohne Stop kommen wie bisher die bis dahin gelesenen Eintraege zurueck, der Fehler steht im Fehlerkanal.
     .PARAMETER Token
         Bearer Access Token
     .PARAMETER Endpoint
@@ -343,6 +351,7 @@ function Invoke-GraphRequestAll {
         $allResults = [System.Collections.ArrayList]::new()
         $currentEndpoint = $Endpoint
         $pageCount = 0
+        $pagingFailed = $false
 
         while ($currentEndpoint -and $pageCount -lt $MaxPages) {
             $pageCount++
@@ -361,6 +370,13 @@ function Invoke-GraphRequestAll {
             # Fehler-Check
             if ($response.PSObject.Properties.Name -contains 'IsError' -and $response.IsError) {
                 Write-Warning "[Graph] Pagination abgebrochen bei Page ${pageCount}: $($response.ErrorMessage)"
+                # Teilergebnis darf nie als vollstaendig gelten: Fehler zusaetzlich zur Warnung (Warnung bleibt fuer -WarningVariable)
+                # nur der Pfad: der Filter kann Benutzernamen enthalten und landet sonst in Protokoll und Teams-Karte
+                $epPath = ($Endpoint -split '\?')[0]
+                $failMsg = if ($pageCount -eq 1) { "Graph-Abfrage fehlgeschlagen ($epPath): $($response.ErrorMessage)" }
+                           else { "Graph-Abfrage unvollstaendig ($epPath): Seite $pageCount fehlgeschlagen nach $($allResults.Count) Eintraegen: $($response.ErrorMessage)" }
+                Write-Error -Message $failMsg -Category ReadError -ErrorId 'HUGraphPagingFailed'
+                $pagingFailed = $true
                 break
             }
 
@@ -370,6 +386,8 @@ function Invoke-GraphRequestAll {
                     [void]$allResults.Add($item)
                 }
             }
+            # Hinweis: wegen der Operator-Reihenfolge ist diese Bedingung immer falsch (-not bindet vor -contains),
+            # Einzelobjekte werden also nie aufgenommen. Bewusst unveraendert: Doku und Pruefprogramme beschreiben genau dieses Verhalten.
             elseif ($response -and -not $response.PSObject.Properties.Name -contains '@odata.nextLink') {
                 # Single-Object Response (kein value Array)
                 [void]$allResults.Add($response)
@@ -385,8 +403,10 @@ function Invoke-GraphRequestAll {
             }
         }
 
-        if ($pageCount -ge $MaxPages) {
+        # Nur unvollstaendig, wenn nach der letzten erlaubten Seite noch ein nextLink offen ist
+        if ($pageCount -ge $MaxPages -and $currentEndpoint -and -not $pagingFailed) {
             Write-Warning "[Graph] MaxPages ($MaxPages) erreicht - möglicherweise unvollständig."
+            Write-Error -Message "Graph-Abfrage unvollstaendig ($(($Endpoint -split '\?')[0])): Grenze von $MaxPages Seiten erreicht nach $($allResults.Count) Eintraegen" -Category LimitsExceeded -ErrorId 'HUGraphPagingLimit'
         }
 
         Write-Verbose "[Graph] Pagination fertig: $($allResults.Count) Ergebnisse in $pageCount Page(s)."

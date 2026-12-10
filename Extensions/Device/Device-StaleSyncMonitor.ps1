@@ -53,7 +53,12 @@ function Invoke-StaleSyncMonitor {
     $deviceSelect = 'id,deviceName,userPrincipalName,lastSyncDateTime,managedDeviceOwnerType,operatingSystem,complianceState,enrolledDateTime,model'
     $deviceEndpoint = "/deviceManagement/managedDevices?`$select=$deviceSelect&`$top=999"
 
-    $allDevices = Invoke-GraphRequestAll -Token $Token -Endpoint $deviceEndpoint -TenantKey $TenantKey
+    $allDevices = Invoke-GraphRequestAll -Token $Token -Endpoint $deviceEndpoint -TenantKey $TenantKey -ErrorAction SilentlyContinue -ErrorVariable devErr
+    if (@($devErr).Count -gt 0) {
+        $msg = "Geraete nicht vollstaendig lesbar - Bericht abgebrochen: $(@($devErr)[0].Exception.Message)"
+        Write-HULogError $msg -Tenant $TenantKey
+        throw $msg
+    }
     if (-not $allDevices -or $allDevices.Count -eq 0) {
         Write-HULogWarn "Keine Managed Devices gefunden." -Tenant $TenantKey
         return @()
@@ -81,7 +86,13 @@ function Invoke-StaleSyncMonitor {
         $filter = $filterParts -join ' or '
         $userEndpoint = "/users?`$filter=$filter&`$select=userPrincipalName,signInActivity,displayName&`$top=999"
 
-        $users = Invoke-GraphRequestAll -Token $Token -Endpoint $userEndpoint -TenantKey $TenantKey
+        $users = Invoke-GraphRequestAll -Token $Token -Endpoint $userEndpoint -TenantKey $TenantKey -ErrorAction SilentlyContinue -ErrorVariable userErr
+        # Nicht gelesene Benutzer stuenden sonst als "unbekannt" (nie angemeldet) und ihre Geraete als INAKTIV im Bericht
+        if (@($userErr).Count -gt 0) {
+            $msg = "Anmeldedaten der Benutzer nicht lesbar - Bericht abgebrochen: $(@($userErr)[0].Exception.Message)"
+            Write-HULogError $msg -Tenant $TenantKey
+            throw $msg
+        }
 
         foreach ($user in $users) {
             if ($user.userPrincipalName) {

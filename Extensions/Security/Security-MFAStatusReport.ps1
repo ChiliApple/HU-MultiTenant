@@ -70,6 +70,11 @@ function Invoke-MFAStatusReport {
             Write-HULog -Level 'DEBUG' -Message "[$functionName] Seite $pageCount wird verarbeitet ..." -Tenant $TenantKey
 
             $response = Invoke-GraphRequestWithRetry -Token $Token -Endpoint $endpoint -TenantKey $TenantKey -Settings $Settings
+            # Lesefehler (auch auf einer Folgeseite) bricht den Bericht ab, statt mit 0 oder einem Teil der Benutzer
+            # "Alle Benutzer haben MFA registriert" zu melden
+            if ($response -and $response.PSObject.Properties['IsError'] -and $response.IsError) {
+                throw "MFA-Bericht nicht vollstaendig lesbar (Seite $pageCount, $($allUsers.Count) Benutzer gelesen): $($response.ErrorMessage)"
+            }
 
             if ($response -and $response.value) {
                 foreach ($item in $response.value) {
@@ -203,6 +208,9 @@ function Invoke-MFAStatusReport {
             if ($notMfaRegistered.Count -gt 0) {
                 $notMfaRegistered | Export-Excel -Path $excelFile -WorksheetName 'Not-MFA-Registered' `
                     -AutoSize -FreezeTopRow -BoldTopRow -NoNumberConversion * -Append
+            } elseif ($enrichedUsers.Count -eq 0) {
+                @([PSCustomObject]@{ Info = 'Keine Benutzer gefunden.' }) |
+                    Export-Excel -Path $excelFile -WorksheetName 'Not-MFA-Registered' -Append
             } else {
                 @([PSCustomObject]@{ Info = 'Alle Benutzer haben MFA registriert.' }) |
                     Export-Excel -Path $excelFile -WorksheetName 'Not-MFA-Registered' -Append

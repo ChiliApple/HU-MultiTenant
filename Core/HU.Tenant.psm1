@@ -28,6 +28,9 @@ $script:CurrentTenantKey = $null
 # Tenant-Status Cache: @{ "Schule-1" = @{ isConnected=$true; lastChecked=...; errorMessage="" } }
 $script:TenantStatus = @{}
 
+# Zeitlimit des Verbindungstests in Sekunden (ohne -TimeoutSec wartet Invoke-RestMethod unter 5.1 ewig auf eine haengende Verbindung)
+$script:ConnectionTestTimeoutSec = 60
+
 # ============================================================================
 # SETTINGS LADEN
 # ============================================================================
@@ -296,10 +299,11 @@ function Test-TenantConnection {
         $headers = @{ Authorization = "Bearer $Token" }
 
         try {
-            $null = Invoke-RestMethod -Uri $uri -Headers $headers -Method Get -ErrorAction Stop
+            $null = Invoke-RestMethod -Uri $uri -Headers $headers -Method Get -TimeoutSec $script:ConnectionTestTimeoutSec -ErrorAction Stop
 
             $result.IsConnected = $true
-            Update-TenantStatusCache -TenantKey $TenantKey -Connected $true
+            # Erfolg setzt auch den Rechte-Status zurueck: sonst bliebe ein frueheres 403 bis zum Neustart stehen (Anzeige gelb)
+            Update-TenantStatusCache -TenantKey $TenantKey -Connected $true -PermissionsOk $true
 
             Write-Verbose "[Tenant] Connection OK für '$TenantKey'"
         }

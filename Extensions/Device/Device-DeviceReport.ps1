@@ -73,7 +73,7 @@ function Invoke-DeviceReport {
         Write-HULog -Message 'Lade verwaltete Geraete ...' -Level 'INFO' -Tenant $TenantKey
         $res = Get-ManagedDevices -Token $Token -TenantKey $TenantKey -Settings (Get-Settings) `
             -Select @('id', 'deviceName', 'serialNumber', 'userPrincipalName', 'model', 'manufacturer', 'operatingSystem', 'osVersion',
-                'managedDeviceOwnerType', 'enrolledDateTime', 'lastSyncDateTime', 'complianceState')
+                'managedDeviceOwnerType', 'enrolledDateTime', 'lastSyncDateTime', 'complianceState') -ErrorAction Stop   # unvollstaendige Liste bricht ab (catch unten)
         [array]$devices = @(if ($res -and $res.Devices) { $res.Devices })
         if ($NurWindows) { $devices = @($devices | Where-Object { "$($_.operatingSystem)" -match '^Windows' }) }
         Write-HULog -Message "$($devices.Count) Geraete geladen$(if ($NurWindows) { ' (nur Windows)' })" -Level 'INFO' -Tenant $TenantKey

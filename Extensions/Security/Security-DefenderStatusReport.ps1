@@ -179,7 +179,13 @@ function Invoke-DefenderStatusReport {
 
     Write-HULog -Message 'Lade verwaltete Geraete ...' -Level 'INFO' -Tenant $TenantKey
 
-    $deviceResult = Get-ManagedDevices -Token $Token -TenantKey $TenantKey -Settings (Get-Settings)
+    $deviceResult = Get-ManagedDevices -Token $Token -TenantKey $TenantKey -Settings (Get-Settings) -ErrorAction SilentlyContinue -ErrorVariable devErr
+    # fehlgeschlagener oder unvollstaendiger Abruf: abbrechen statt Teilliste als vollstaendig zu berichten
+    if (@($devErr).Count -gt 0) {
+        $devErrText = "$(@($devErr)[0].Exception.Message)"
+        Write-HULog -Message "Geraete nicht vollstaendig lesbar - Bericht abgebrochen: $devErrText" -Level 'ERROR' -Tenant $TenantKey
+        return [PSCustomObject]@{ Success = $false; Error = "Geraete nicht vollstaendig lesbar: $devErrText" }
+    }
     if (-not $deviceResult -or $deviceResult.Count -eq 0) {
         Write-HULog -Message 'Keine verwalteten Geraete gefunden.' -Level 'WARN' -Tenant $TenantKey
         return [PSCustomObject]@{ Success = $false; Error = 'Keine verwalteten Geraete gefunden' }
@@ -198,14 +204,15 @@ function Invoke-DefenderStatusReport {
     $updateRingMap = @{}
 
     try {
+        # SilentlyContinue: lehnt Graph den Filter ab, greift wie bisher die Abfrage ohne Filter darunter
         $wufbConfigs = @(Invoke-GraphRequestAll -Token $Token `
             -Endpoint "/deviceManagement/deviceConfigurations?`$filter=isof('microsoft.graph.windowsUpdateForBusinessConfiguration')" `
-            -TenantKey $TenantKey -Settings (Get-Settings))
+            -TenantKey $TenantKey -Settings (Get-Settings) -ErrorAction SilentlyContinue)
 
         if (-not $wufbConfigs -or $wufbConfigs.Count -eq 0) {
             $allConfigs = Invoke-GraphRequestAll -Token $Token `
                 -Endpoint '/deviceManagement/deviceConfigurations' `
-                -TenantKey $TenantKey -Settings (Get-Settings)
+                -TenantKey $TenantKey -Settings (Get-Settings) -ErrorAction Stop
             $wufbConfigs = @($allConfigs | Where-Object {
                 $_.'@odata.type' -eq '#microsoft.graph.windowsUpdateForBusinessConfiguration'
             })
@@ -219,7 +226,7 @@ function Invoke-DefenderStatusReport {
             try {
                 $deviceStatuses = Invoke-GraphRequestAll -Token $Token `
                     -Endpoint "/deviceManagement/deviceConfigurations/$ringId/deviceStatuses" `
-                    -TenantKey $TenantKey -Settings (Get-Settings)
+                    -TenantKey $TenantKey -Settings (Get-Settings) -ErrorAction Stop
                 foreach ($ds in $deviceStatuses) {
                     if ($ds.deviceDisplayName) {
                         $updateRingMap[$ds.deviceDisplayName] = $ringName
@@ -409,7 +416,7 @@ function Invoke-DefenderStatusReport {
         $hasSecPerm = Test-GraphPermission -Token $Token -Permission 'SecurityEvents.Read.All'
         if ($hasSecPerm) {
             Write-HULog -Message 'Lade Sicherheitswarnungen ...' -Level 'INFO' -Tenant $TenantKey
-            $alerts = Get-MalwareAlerts -Token $Token -TenantKey $TenantKey -Settings (Get-Settings)
+            $alerts = Get-MalwareAlerts -Token $Token -TenantKey $TenantKey -Settings (Get-Settings) -ErrorAction Stop
             if ($alerts -and $alerts.Count -gt 0) {
                 $alertsByDevice = @{}
                 foreach ($alert in $alerts) {
