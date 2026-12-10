@@ -448,7 +448,8 @@ function Get-HURemoteSecData($S, $Settings, [string[]]$Keys = @(), [string[]]$Se
         $tenants.Add([ordered]@{ key = $k; name = "$($t.name)"; light = "$($l.Color)"; ok = [int]$l.Ok; checked = [int]$l.Checked; err = $terr })
         foreach ($r in @($res | Where-Object { $_.RuleId -and $_.RuleId -ne '-' })) {
             $d = "$($r.Detail)"; if ($d.Length -gt 240) { $d = $d.Substring(0, 240) + ' ...' }
-            $cells.Add([ordered]@{ t = $k; r = "$($r.RuleId)"; s = "$($r.Status)"; x = "$($r.Reason)"; c = $(if ($null -ne $r.Count -and "$($r.Count)" -ne '') { [int]$r.Count } else { $null }); d = $d })
+            # i = nicht vollstaendig gelesen (Complete = false); das Handy rechnet damit die Ampel einer Teilauswahl wie Get-HUSecLight
+            $cells.Add([ordered]@{ t = $k; r = "$($r.RuleId)"; s = "$($r.Status)"; x = "$($r.Reason)"; c = $(if ($null -ne $r.Count -and "$($r.Count)" -ne '') { [int]$r.Count } else { $null }); i = [bool]($r.PSObject.Properties['Complete'] -and $r.Complete -eq $false); d = $d })
         }
     }
     return [ordered]@{

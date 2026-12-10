@@ -845,14 +845,16 @@ $script:HURemoteJs = @'
     if (force && force !== 'peek') { S.sx = null; clear($('sxTab')); show('sxDet', false); }
     sxReq(force, 0);
   }
-  // Ampel wie am PC (rot ab 10 nicht erfuellten Regeln), hier fuer die angezeigte Auswahl
+  // Ampel wie am PC (Get-HUSecLight: rot ab 10 nicht erfuellten Regeln; gelb auch, wenn eine Regel wegen Recht oder Technik
+  // nicht pruefbar war oder eine erfuellte Regel nicht vollstaendig gelesen wurde), hier fuer die angezeigte Auswahl
   function sxLight(key, rules) {
-    var ok = 0, chk = 0, dev = 0;
+    var ok = 0, chk = 0, dev = 0, weak = 0;
     rules.forEach(function (r) {
       var c = S.sxMap[key + '|' + r.id]; if (!c) { return; }
-      if (c.s === 'OK' || c.s === 'Ausnahme') { ok++; chk++; } else if (c.s === 'Abweichung') { chk++; dev++; } else if (c.s === 'Fehler') { dev++; }
+      if (c.s === 'OK' || c.s === 'Ausnahme') { ok++; chk++; if (c.i) { weak++; } } else if (c.s === 'Abweichung') { chk++; dev++; } else if (c.s === 'Fehler') { dev++; }
+      else if (c.s === 'NichtPruefbar' && (c.x === 'Recht' || c.x === 'Technisch')) { weak++; }
     });
-    var col = (!chk && !dev) ? 'Grau' : (dev >= 10 ? 'Rot' : (dev > 0 ? 'Gelb' : 'Gruen'));
+    var col = (!chk && !dev) ? 'Grau' : (dev >= 10 ? 'Rot' : (dev > 0 || weak > 0 ? 'Gelb' : 'Gruen'));
     return { light: col, ok: ok, checked: chk };
   }
   function sxCell(c, rid) {

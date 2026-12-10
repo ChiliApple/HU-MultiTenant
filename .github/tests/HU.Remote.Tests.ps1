@@ -337,7 +337,8 @@ Describe 'Fernbedienung: Sicherheit (Katalog lesen)' {
             @($d.tenants)[1].err | Should -BeLike '*kein Zugriff*'
             @($d.cells).Count | Should -Be 1
             @($d.cells)[0].c | Should -Be 3
-            (@(@($d.cells)[0].Keys) -join ',') | Should -Be 't,r,s,x,c,d'
+            (@(@($d.cells)[0].Keys) -join ',') | Should -Be 't,r,s,x,c,i,d'
+            @($d.cells)[0].i | Should -BeFalse
             $d.total | Should -Be 2
             # ausgeblendeter Grad wird nicht geprueft
             $d2 = Get-HURemoteSecData $S ([pscustomobject]@{}) @() @('Mittel') @()
