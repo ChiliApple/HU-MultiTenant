@@ -12,7 +12,7 @@
 BeforeAll {
     $script:Repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
     Set-StrictMode -Version 1.0
-    $w = @(('Cla' + 'ude'), ('Anth' + 'ropic'), ('Gr' + 'ok'), ('Gem' + 'ini'), ('Chat' + 'GPT'), ('Co' + 'pilot'), ('Open' + 'AI'), ('KI-Zu' + 'gang'))
+    $script:W = $w = @(('Cla' + 'ude'), ('Anth' + 'ropic'), ('Gr' + 'ok'), ('Gem' + 'ini'), ('Chat' + 'GPT'), ('Co' + 'pilot'), ('Open' + 'AI'), ('KI-Zu' + 'gang'))
     $whole = @(('M' + 'CP'), ('U' + 'do'))
     $parts = @($w | ForEach-Object { [regex]::Escape($_) }) + @($whole | ForEach-Object { '\b' + [regex]::Escape($_) + '\b' })
     $script:Rx = New-Object System.Text.RegularExpressions.Regex ('(?i)(' + ($parts -join '|') + ')')
@@ -26,16 +26,29 @@ BeforeAll {
         if ($Rel -eq 'Core/HU.SecCatalog.psm1' -and $Line -match '^\$script:HUSecFixLearnRx = ' -and -not @($Hits | Where-Object { $_ -ne $script:CoWord }).Count) { return $true }
         return $false
     }
+    # Stand = Dateien, die Git kennt oder aufnehmen wuerde (getrackt und neu, ohne .gitignore). Lokale Laufzeitdaten
+    # (Logs, Einstellungen mit Profilpfaden) zaehlen nicht. Ohne Git: alle Dateien ohne .git und die Laufzeitordner.
+    function script:Get-RepoRelPaths {
+        $rels = $null
+        try {
+            $out = @(& git -C $script:Repo ls-files --cached --others --exclude-standard 2>$null)
+            if ($LASTEXITCODE -eq 0 -and $out.Count) { $rels = @($out | Where-Object { $_ } | ForEach-Object { "$_".Trim('"') }) }
+        } catch { $rels = $null }
+        if ($null -ne $rels) { return $rels }
+        $skip = '^(\.git|Logs|Reports|Backups|katalog|Templates|Tools|Addons|AddonsDev|\.' + $script:W[0].ToLowerInvariant() + '|\.vscode)(/|$)'
+        return @(Get-ChildItem -LiteralPath $script:Repo -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($script:Repo.Length).TrimStart('\', '/').Replace('\', '/') } |
+                Where-Object { $_ -notmatch $skip -and $_ -notmatch '^Config/(settings|quick-snippets|apps|remediations|teams-jobs|ui-state|update|installed)\.json' })
+    }
     function script:Get-RepoTextFiles {
-        foreach ($f in @(Get-ChildItem -LiteralPath $script:Repo -Recurse -File -Force)) {
-            $rel = $f.FullName.Substring($script:Repo.Length).TrimStart('\', '/').Replace('\', '/')
-            if ($rel -eq '.git' -or $rel -like '.git/*') { continue }       # .git ist im Worktree eine Datei, sonst ein Ordner
-            if ($f.Extension -in '.png', '.ico', '.jpg', '.gif', '.zip') { continue }
-            $b = [IO.File]::ReadAllBytes($f.FullName)
+        foreach ($rel in @(Get-RepoRelPaths)) {
+            $full = Join-Path $script:Repo ($rel.Replace('/', [IO.Path]::DirectorySeparatorChar))
+            if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }   # im Arbeitsbaum geloescht
+            if ([IO.Path]::GetExtension($full) -in '.png', '.ico', '.jpg', '.gif', '.zip') { continue }
+            $b = [IO.File]::ReadAllBytes($full)
             $n = [Math]::Min($b.Length, 8000)
             $bin = $false; for ($i = 0; $i -lt $n; $i++) { if ($b[$i] -eq 0) { $bin = $true; break } }
             if ($bin) { continue }
-            [pscustomobject]@{ Rel = $rel; Path = $f.FullName }
+            [pscustomobject]@{ Rel = $rel; Path = $full }
         }
     }
 }

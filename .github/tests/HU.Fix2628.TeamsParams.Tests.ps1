@@ -51,6 +51,18 @@ Describe 'Geplante Skriptmeldung: geschuetzte Parameternamen' {
             Test-Path -LiteralPath $m | Should -BeFalse -Because $n
         }
     }
+    It 'gespeicherter Auftrag mit geschuetztem Namen endet mit Fehler und nennt den Parameter' {
+        $m = Join-Path $script:TestRoot 'lauf-auftrag.txt'
+        New-Item -Path (Join-Path $script:App 'Config') -ItemType Directory -Force | Out-Null
+        @{ snippets = @(@{ name = 'Geschuetzt'; code = (Get-Code 'Token' $m) }) } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $script:App 'Config\quick-snippets.json') -Encoding UTF8
+        $h = Get-HUTeamsCodeHash (Get-HUTeamsSnippetCode -AppRoot $script:App -Name 'Geschuetzt')
+        $j = New-HUTeamsJob -Name 'Geschuetzt' -Kind Script -Options @{ snippet = 'Geschuetzt'; snippetHash = $h }; $j.Id = ''
+        $r = Invoke-HUTeamsJob -Job $j -Settings $script:Set -AppRoot $script:App
+        $r.Code | Should -Not -Be 0
+        $r.Success | Should -BeFalse
+        $r.Message | Should -Match "Parameter 'Token' ist nicht erlaubt"
+        Test-Path -LiteralPath $m | Should -BeFalse
+    }
     It 'normaler Name: Skript laeuft (Gegenprobe)' {
         $m = Join-Path $script:TestRoot 'lauf-ok.txt'
         $r = Invoke-HUTeamsScript -Code (Get-Code 'Tage' $m) -Name 'Test' -Tenants @('a') -Settings $script:Set -AppRoot $script:App
