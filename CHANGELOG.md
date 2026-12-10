@@ -13,15 +13,17 @@
 
 ### 🧩 Muster
 - **Rückfragen vor dem Anwenden:** Rückfragen des Plans erscheinen als Haken "Verstanden". Angewendet wird erst, wenn alle bestätigt sind.
+- **Warnungen in der Vorschau:** Warnungen des Plans stehen jetzt in der Vorschau.
 - **Texte zu "Nur Bericht" berichtigt:** Die Anleitung sagt jetzt richtig, dass Richtlinien mit Benutzeraktionen ausgeschaltet ankommen und nicht als "Nur Bericht".
 
 ### 💾 Sicherung
 - **Vollständig nur, wenn alles gelesen wurde:** Fehlt ein Recht oder ist ein Teil nicht lesbar, gilt der Stand als unvollständig.
-- **Ältere vollständige Stände bleiben:** Unvollständige Stände verdrängen beim Aufräumen keine vollständigen.
+- **Aufräumen auch ohne vollständigen Stand:** Gibt es keinen vollständigen Stand, bleiben von den unvollständigen nur so viele wie eingestellt, die ältesten werden gelöscht.
 
 ### 📣 Teams-Meldungen und Berichte
 - **Unvollständige Abrufe sind Fehler:** Bricht eine Abfrage mittendrin ab, melden Berichte und Meldungen einen Fehler statt eines scheinbar vollständigen Ergebnisses.
 - **Geplante Meldung endet mit Fehler:** War ein Tenant nicht lesbar, endet die Meldung mit Fehler.
+- **App-Inventur ohne falsche Aussage:** Waren Rechte oder Besitzer einer App nicht lesbar, zeigt die Inventur "nicht lesbar" bzw. "unbekannt" statt "ohne Besitzer".
 
 ### ⚡ Quick Script
 - **Geschützte Parameternamen werden abgelehnt:** Parameter mit Namen wie `TenantKey` oder `Token` startet die App nicht, auch nicht in geplanten Skriptmeldungen und am Handy.
@@ -42,12 +44,13 @@
 - **Knopf Löschen bei Windows-Updates:** Er heißt jetzt "Löschen ..." statt "Entfernen".
 - **Zwei wirkungslose Haken entfernt:** "Ausgabe protokollieren" und "Verbunden bleiben" hatten keine Wirkung.
 - **Hinweistext beim Speichern berichtigt:** Haben die Tenants unterschiedliche Werte, sagt der Hinweis bei Windows-Updates jetzt richtig, dass nur geänderte Felder geschrieben werden.
+- **Hinweis bei "Mit KI erstellen" neutral:** Der Hinweis ist allgemein formuliert und nennt keine Produktnamen.
 
 ### ⚠️ Nach dem Update
 - **Eigene Snippets prüfen:** Snippets mit Parametern, die wie interne Namen heißen (z. B. `TenantKey`, `Token`, `Settings`), müssen umbenannt werden, sonst starten sie nicht.
 
 ### ✅ Qualität
-- **Tests:** 1563 automatische Tests, alle bestanden unter Windows PowerShell 5.1 und PowerShell 7.
+- **Tests:** 1570 automatische Tests, alle bestanden unter Windows PowerShell 5.1 und PowerShell 7.
 
 ## v2.6.27 (Testversion)
 
