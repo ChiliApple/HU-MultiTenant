@@ -1239,7 +1239,7 @@ Describe 'Backup: Entra-Einstellungen (Baseline)' {
         $script:entraRoot = Join-Path ([IO.Path]::GetTempPath()) ("hu-entra-" + [guid]::NewGuid().ToString('N').Substring(0, 6))
     }
     AfterAll { Remove-Item -LiteralPath $script:entraRoot -Recurse -Force -ErrorAction SilentlyContinue }
-    It 'sichert Einzel-Einstellungen und Listen; fehlendes Recht = nicht gesichert, Stand bleibt vollstaendig; Aenderung im Verlauf' {
+    It 'sichert Einzel-Einstellungen und Listen; fehlendes Recht = nicht gesichert, Stand unvollstaendig; Aenderung im Verlauf' {
         InModuleScope HU.Intune -Parameters @{ Root = $script:entraRoot } {
             param($Root)
             $script:guest = 'none'
@@ -1261,7 +1261,7 @@ Describe 'Backup: Entra-Einstellungen (Baseline)' {
                 }
             }
             $b1 = Save-HUTenantBackup -TenantKey 'T1' -Settings ([pscustomobject]@{}) -Root $Root
-            $b1.Complete | Should -BeTrue
+            $b1.Complete | Should -BeFalse
             @($b1.MissingPerms) | Should -Be @('Domain.Read.All')
             $ix = Read-HUBackupJson (Join-Path $b1.Folder 'index.json')
             @($ix.FailedTypes) | Should -Contain 'Domain'

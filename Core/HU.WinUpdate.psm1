@@ -453,7 +453,7 @@ function Get-HUWuActiveHoursHint([string]$Start, [string]$End) {
     return ($h -join ' ')
 }
 
-# Gemini 075 B2: Wert aus einer Vorlagendatei bereinigen - auch verschachtelte Objekte werden zu Hashtables.
+# Pruefung 075 B2: Wert aus einer Vorlagendatei bereinigen - auch verschachtelte Objekte werden zu Hashtables.
 # Erhalten bleibt "@odata.type" mit einem Microsoft-Graph-Typ (z. B. installationSchedule braucht ihn), andere @odata-Angaben fallen weg.
 function ConvertTo-HUWuCleanValue($V, [int]$Depth = 0) {
     if ($null -eq $V -or $V -is [string] -or $V -is [ValueType]) { return $V }
@@ -473,7 +473,8 @@ function ConvertTo-HUWuCleanValue($V, [int]$Depth = 0) {
 # Stand vor einer Aenderung sichern (JSON). Rueckgabe: Pfad.
 # 074 B5: Zuweisungen werden mitgesichert (Eigenschaft "assignments"; beim Import werden sie verworfen).
 function Save-HUWuBefore([string]$TenantKey, [string]$Art, $Obj, [string]$Root = '', [object[]]$Assignments = $null) {
-    if (-not $Root) { $Root = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'HU-MultiTenant\WinUpdates-vorher' }
+    # $env:APPDATA wie im uebrigen Code (GetFolderPath folgt keiner umgelenkten Umgebung, Tests schrieben sonst ins echte Profil)
+    if (-not $Root) { $Root = Join-Path $env:APPDATA 'HU-MultiTenant\WinUpdates-vorher' }
     if (-not (Test-Path -LiteralPath $Root)) { New-Item -ItemType Directory -Path $Root -Force | Out-Null }
     $safe = ("$TenantKey`_$Art`_$($Obj.id)" -replace '[^A-Za-z0-9_.-]', '_')
     $f = Join-Path $Root ("{0}_{1}.json" -f $safe, (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
@@ -759,7 +760,7 @@ function Invoke-HUWuDriverAction {
     param([Parameter(Mandatory)][string]$TenantKey, [Parameter(Mandatory)]$Settings, [Parameter(Mandatory)][string]$ProfileId,
         [ValidateSet('approve', 'decline', 'suspend')][string]$Action, [Parameter(Mandatory)][string[]]$DriverIds, [datetime]$Date = (Get-Date))
     Assert-HUWuId $ProfileId 'Treiber-Richtlinie'
-    $DriverIds = @($DriverIds | Where-Object { "$_".Trim() })   # 078 Gemini B2: leere Eintraege nicht senden
+    $DriverIds = @($DriverIds | Where-Object { "$_".Trim() })   # Pruefung 078 B2: leere Eintraege nicht senden
     if (-not $DriverIds.Count) { throw 'Keine Treiber gewaehlt - nichts zu tun' }
     $body = @{ actionName = $Action; driverIds = @($DriverIds) }
     if ($Action -eq 'approve') { $body.deploymentDate = $Date.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
@@ -769,7 +770,7 @@ function Invoke-HUWuDriverAction {
 }
 
 # Profil loeschen (vorher sichern, samt Zuweisungen). 074 B1: zugewiesene Update-Ringe nie;
-# zugewiesene Feature- und Treiber-Profile nur mit -Force (App: zweite Rueckfrage; MCP: nie).
+# zugewiesene Feature- und Treiber-Profile nur mit -Force (App: zweite Rueckfrage; Zusatzmodule: nie).
 function Remove-HUWuProfile {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$TenantKey, [Parameter(Mandatory)]$Settings, [Parameter(Mandatory)][string]$Art, [Parameter(Mandatory)][string]$Id, [string]$BackupRoot = '', [switch]$Force, [hashtable]$Info = $null)

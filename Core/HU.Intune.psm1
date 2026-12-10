@@ -20,6 +20,9 @@
 
 $script:ChunkSize = 6MB
 $script:RenewAfterMinutes = 7
+# Zeitlimits fuer Web-Aufrufe: ohne -TimeoutSec wartet Invoke-RestMethod/Invoke-WebRequest unter 5.1 ewig auf eine haengende Verbindung
+$script:HUGraphTimeoutSec = 120
+$script:HUDownloadTimeoutSec = 600
 
 # ============================================================================
 # Graph-Hilfen
@@ -74,7 +77,7 @@ function Get-HUGraphRetryAfter($Response) {
         if ($Response.Headers.PSObject.Properties['RetryAfter'] -and $Response.Headers.RetryAfter) {
             $ra = $Response.Headers.RetryAfter
             if ($ra.Delta) { return [int]$ra.Delta.TotalSeconds }
-            # 078 Grok B3: Retry-After kann auch ein Zeitpunkt sein
+            # Pruefung 078 B3: Retry-After kann auch ein Zeitpunkt sein
             if ($ra.Date) { $s = [int][Math]::Ceiling(([DateTimeOffset]$ra.Date - [DateTimeOffset]::UtcNow).TotalSeconds); return $(if ($s -gt 0) { $s } else { 0 }) }
         }
     } catch { }
@@ -87,7 +90,7 @@ function Get-HUGraphRetryAfter($Response) {
 function Invoke-HUGraphRaw {
     param([string]$Token, [string]$Endpoint, [string]$Method = 'GET', [hashtable]$Body, [string]$Version = 'beta')
     $uri = if ($Endpoint.StartsWith('https://')) { $Endpoint } else { "https://graph.microsoft.com/$Version/$($Endpoint.TrimStart('/'))" }
-    $p = @{ Uri = $uri; Method = $Method; Headers = @{ Authorization = "Bearer $Token"; Accept = 'application/json' }; ErrorAction = 'Stop'; UseBasicParsing = $true }
+    $p = @{ Uri = $uri; Method = $Method; Headers = @{ Authorization = "Bearer $Token"; Accept = 'application/json' }; ErrorAction = 'Stop'; UseBasicParsing = $true; TimeoutSec = $script:HUGraphTimeoutSec }
     if ($Method -in 'POST', 'PATCH', 'PUT') {
         $json = if ($Body) { $Body | ConvertTo-Json -Depth 50 -Compress } else { '{}' }
         $p.Body = [Text.Encoding]::UTF8.GetBytes($json)
@@ -327,7 +330,7 @@ function Get-HUIntuneWinAppUtil {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
     $tmp = "$exe.download"
-    Invoke-WebRequest -Uri 'https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool/raw/master/IntuneWinAppUtil.exe' -OutFile $tmp -UseBasicParsing -Headers @{ 'User-Agent' = 'HU-MultiTenant' }
+    Invoke-WebRequest -Uri 'https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool/raw/master/IntuneWinAppUtil.exe' -OutFile $tmp -UseBasicParsing -TimeoutSec $script:HUDownloadTimeoutSec -Headers @{ 'User-Agent' = 'HU-MultiTenant' }
     $sig = Get-AuthenticodeSignature -LiteralPath $tmp
     if ($sig.Status -ne 'Valid' -or "$($sig.SignerCertificate.Subject)" -notmatch 'O=Microsoft Corporation') {
         Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
@@ -971,7 +974,7 @@ function Publish-HUWin32App {
     if ($AppId -and -not $existing) { Write-HULog -Message "$($Def.Name): frueher hochgeladene App gibt es in Intune nicht mehr - wird neu angelegt" -Level 'WARN' -Tenant $TenantKey; $AppId = '' }
     if ($existing) {
         Update-HUWin32App -TenantKey $TenantKey -Settings $Settings -AppId $AppId -Def $w32 -IntuneWinName $Package.IntuneWinName
-        # 078 Grok B5: Architektur wird beim Aktualisieren nicht gesendet - sagen, dass sie bleibt, wie sie in Intune ist
+        # Pruefung 078 B5: Architektur wird beim Aktualisieren nicht gesendet - sagen, dass sie bleibt, wie sie in Intune ist
         Write-HULog -Message "$($Def.Name): aktualisiert (v$($Def.Version)) - Architektur bleibt wie in Intune eingestellt (aendern im Intune Admin Center)" -Level 'OK' -Tenant $TenantKey
     } else {
         $new = New-HUWin32App -TenantKey $TenantKey -Settings $Settings -Def $w32 -IntuneWinName $Package.IntuneWinName
@@ -1327,7 +1330,7 @@ function Invoke-HUExportReport {
     New-Item -ItemType Directory -Path $tmp -Force | Out-Null
     try {
         $zip = Join-Path $tmp 'r.zip'
-        Invoke-WebRequest -Uri "$($job.url)" -OutFile $zip -UseBasicParsing
+        Invoke-WebRequest -Uri "$($job.url)" -OutFile $zip -UseBasicParsing -TimeoutSec $script:HUDownloadTimeoutSec
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $tmp 'x'))
         $csv = Get-ChildItem -LiteralPath (Join-Path $tmp 'x') -Filter '*.csv' | Select-Object -First 1
@@ -2244,6 +2247,8 @@ function Resolve-HUAssignmentTarget {
         'group' {
             $g = @((Invoke-HUIntuneGraph -TenantKey $TenantKey -Settings $Settings -Endpoint "/groups?`$filter=displayName eq '$(& $esc $Name)'&`$select=id,displayName" -V1).value)
             if (-not $g.Count) { return $null }
+            # gleichnamige Gruppen: nicht raten (wie Find-HUGroup), sonst zeigt die Analyse die Zuweisungen der falschen Gruppe
+            if ($g.Count -gt 1) { throw "Gruppe '$Name' gibt es $($g.Count)-mal in diesem Tenant - bitte eindeutig benennen" }
             $t.Groups["$($g[0].id)"] = "$($g[0].displayName)"
             & $addParents "/groups/$($g[0].id)" "ueber $($g[0].displayName)"
             $t.AllDevices = $true; $t.AllUsers = $true
@@ -3085,7 +3090,8 @@ function Save-HUTenantBackup {
                 $asg = @(); $asgOk = $true
                 if ($src.Typ -ne 'Conditional Access') {
                     try { $asg = @(Get-HUIntuneGraphAll -TenantKey $TenantKey -Settings $Settings -Endpoint "$($src.Ep -replace '\?.*$', '')/$($it.id)/assignments") }
-                    catch { $asgOk = $false; Write-HULog -Message "$($src.Typ) '$name': Zuweisungen nicht lesbar ($($_.Exception.Message))" -Level 'WARN' -Tenant $TenantKey }
+                    # Zuweisungen nicht lesbar: Eintrag bleibt gesichert, der Stand gilt aber nicht als vollstaendig
+                    catch { $asgOk = $false; $errors++; Write-HULog -Message "$($src.Typ) '$name': Zuweisungen nicht lesbar ($($_.Exception.Message))" -Level 'WARN' -Tenant $TenantKey }
                 }
                 $full | Add-Member -NotePropertyName 'assignments' -NotePropertyValue $asg -Force
                 $rel = Get-HUBackupRelPath $usedRel $src.Typ $name "$($it.id)"
@@ -3097,8 +3103,10 @@ function Save-HUTenantBackup {
         Write-HULog -Message "$($src.Typ): $n gesichert" -Level 'INFO' -Tenant $TenantKey
     }
     # weitere Intune-Arten (beta) und Entra-Einstellungen (Baseline, v1.0): Einzelobjekte und Listen; Zuweisungen je nach Art
-    # ueber $expand (Asg = expand) oder je Eintrag (Asg = sub). Fehlt ein Recht (403): Art nicht gesichert, kein Fehler.
+    # ueber $expand (Asg = expand) oder je Eintrag (Asg = sub). Fehlt ein Recht (403): Art nicht gesichert, zaehlt als Fehler
+    # (Stand unvollstaendig); nur ein optionales, bewusst nicht erteiltes Recht ist bloss ein Hinweis.
     # Gibt es eine Art im Tenant nicht (400/404, z. B. ohne passende Lizenz): Hinweis, kein Fehler.
+    # Nicht lesbare Zuweisungen (AHash '?') zaehlen ebenfalls als Fehler.
     $missing = New-Object System.Collections.Generic.List[string]
     $moreN = @{}
     foreach ($src in @(Get-HUBackupMoreSources) + @(Get-HUBackupEntraSources)) {
@@ -3117,6 +3125,7 @@ function Save-HUTenantBackup {
             } elseif (Test-HUGraphForbidden $_) {
                 if (-not $failedTypes.Contains($src.Typ)) { $failedTypes.Add($src.Typ) }
                 if (-not $missing.Contains("$($src.Perm)")) { $missing.Add("$($src.Perm)") }
+                $errors++
                 Write-HULog -Message "$label`: nicht gesichert - Recht $($src.Perm) fehlt" -Level 'WARN' -Tenant $TenantKey
             } elseif (Test-HUGraphNotAvailable $_) {
                 Write-HULog -Message "$label`: in diesem Tenant nicht verfuegbar - uebersprungen" -Level 'INFO' -Tenant $TenantKey
@@ -3139,7 +3148,7 @@ function Save-HUTenantBackup {
             $ah = ''
             if ($src.Asg -eq 'sub') {
                 try { $full | Add-Member -NotePropertyName 'assignments' -NotePropertyValue @(Get-HUIntuneGraphAll -TenantKey $TenantKey -Settings $Settings -Endpoint "$base/$id/assignments" -V1:$v1) -Force; $ah = Get-HUAssignmentHash $full.assignments }
-                catch { $ah = '?'; Write-HULog -Message "$($src.Typ) '$nm': Zuweisungen nicht lesbar ($($_.Exception.Message))" -Level 'WARN' -Tenant $TenantKey }
+                catch { $ah = '?'; $errors++; Write-HULog -Message "$($src.Typ) '$nm': Zuweisungen nicht lesbar ($($_.Exception.Message))" -Level 'WARN' -Tenant $TenantKey }
             } elseif ($src.Asg -eq 'expand') { $ah = Get-HUAssignmentHash @($full.assignments) }
             $rel = Get-HUBackupRelPath $usedRel $src.Typ $nm $id
             Write-HUBackupJson (Join-Path $dir $rel) $full

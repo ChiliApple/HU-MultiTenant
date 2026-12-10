@@ -126,12 +126,12 @@ Describe 'TQ: Set-HUWuAssignment (assign ersetzt die ganze Liste)' {
     It 'Gruppen-Id in anderer Schreibweise ersetzt das vorhandene Ziel (Count bleibt 1)' {
         Mock -ModuleName HU.WinUpdate Get-HUIntuneGraphAll { @([pscustomobject]@{ target = [pscustomobject]@{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = 'ABC-1' } }) }
         Mock -ModuleName HU.WinUpdate Invoke-HUIntuneGraph { $script:Calls.Add([pscustomobject]@{ Ep = $Endpoint; B = $Body }); $null }
-        (Set-HUWuAssignment -TenantKey 't' -Settings $script:Set -Art 'Update-Ring' -Id 'r1' -Add @([pscustomobject]@{ Kind = 'group'; GroupId = 'abc-1' })) | Should -Be 1
+        (Set-HUWuAssignment -TenantKey 't' -Settings $script:Set -Art 'Update-Ring' -Id 'r1' -Add @([pscustomobject]@{ Kind = 'group'; GroupId = 'abc-1' }) -BackupRoot $script:Tmp) | Should -Be 1
     }
     It 'alle Ziele entfernen: es wird eine LEERE Liste geschrieben (assignments = [])' {
         Mock -ModuleName HU.WinUpdate Get-HUIntuneGraphAll { @([pscustomobject]@{ target = [pscustomobject]@{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = 'g1' } }) }
         Mock -ModuleName HU.WinUpdate Invoke-HUIntuneGraph { $script:Calls.Add([pscustomobject]@{ Ep = $Endpoint; B = $Body }); $null }
-        (Set-HUWuAssignment -TenantKey 't' -Settings $script:Set -Art 'Expedite' -Id 'e1' -RemoveKeys @('group|g1')) | Should -Be 0
+        (Set-HUWuAssignment -TenantKey 't' -Settings $script:Set -Art 'Expedite' -Id 'e1' -RemoveKeys @('group|g1') -BackupRoot $script:Tmp) | Should -Be 0
         $post = @($script:Calls | Where-Object { $_.Ep -like '*/assign' })   # 074: vorher wird zusaetzlich der Stand gelesen (Sicherung)
         $post.Count | Should -Be 1
         @($post[0].B.assignments).Count | Should -Be 0
@@ -148,7 +148,7 @@ Describe 'TQ: Set-HUWuAssignment (assign ersetzt die ganze Liste)' {
     It 'RemoveKeys: nicht vorhandener Schluessel ist ein stilles No-Op (Zahl bleibt gleich)' {
         Mock -ModuleName HU.WinUpdate Get-HUIntuneGraphAll { @([pscustomobject]@{ target = [pscustomobject]@{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = 'g1' } }) }
         Mock -ModuleName HU.WinUpdate Invoke-HUIntuneGraph { $null }
-        (Set-HUWuAssignment -TenantKey 't' -Settings $script:Set -Art 'Update-Ring' -Id 'r1' -RemoveKeys @('group|gibtsnicht')) | Should -Be 1
+        (Set-HUWuAssignment -TenantKey 't' -Settings $script:Set -Art 'Update-Ring' -Id 'r1' -RemoveKeys @('group|gibtsnicht') -BackupRoot $script:Tmp) | Should -Be 1
     }
 }
 
