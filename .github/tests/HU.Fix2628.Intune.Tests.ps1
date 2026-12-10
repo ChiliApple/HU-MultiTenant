@@ -236,6 +236,53 @@ Describe 'Fix 2.6.28: Sicherung gilt nur vollstaendig, wenn alles gelesen wurde'
             @($left | Where-Object Complete).Name | Should -Be @('2020-01-01_080000')
         }
     }
+    It 'Aufbewahrung ohne vollstaendigen Stand: hoechstens Keep unvollstaendige, die aeltesten fallen weg' {
+        InModuleScope HU.Intune -Parameters @{ Root = $script:BakRoot } {
+            param($Root)
+            foreach ($tag in 1..5) {
+                $d = Join-Path (Join-Path $Root 'TNURTEIL') ('2020-01-0{0}_080000' -f $tag)
+                New-Item -ItemType Directory -Path $d -Force | Out-Null
+                Write-HUBackupJson (Join-Path $d 'index.json') ([pscustomobject]@{ Errors = 1; Complete = $false; Items = @() })
+            }
+            Remove-HUOldBackups -Root $Root -TenantKey 'TNURTEIL' -Keep 2 | Should -Be 3
+            @(Get-HUBackupList -Root $Root -TenantKey 'TNURTEIL').Name | Should -Be @('2020-01-05_080000', '2020-01-04_080000')
+        }
+    }
+    It 'Aufbewahrung gemischt: Verhalten wie bisher' {
+        InModuleScope HU.Intune -Parameters @{ Root = $script:BakRoot } {
+            param($Root)
+            $plan = [ordered]@{ '2020-01-01_080000' = $true; '2020-01-02_080000' = $false; '2020-01-03_080000' = $false; '2020-01-04_080000' = $true; '2020-01-05_080000' = $false }
+            foreach ($tk in 'TGEMISCHT1', 'TGEMISCHT2') {
+                foreach ($n in $plan.Keys) {
+                    $d = Join-Path (Join-Path $Root $tk) $n
+                    New-Item -ItemType Directory -Path $d -Force | Out-Null
+                    Write-HUBackupJson (Join-Path $d 'index.json') ([pscustomobject]@{ Errors = $(if ($plan[$n]) { 0 } else { 1 }); Complete = $plan[$n]; Items = @() })
+                }
+            }
+            # Keep 1: der neueste vollstaendige bleibt, unvollstaendige nur, wenn neuer als er
+            Remove-HUOldBackups -Root $Root -TenantKey 'TGEMISCHT1' -Keep 1 | Should -Be 3
+            @(Get-HUBackupList -Root $Root -TenantKey 'TGEMISCHT1').Name | Should -Be @('2020-01-05_080000', '2020-01-04_080000')
+            # Keep 3: weniger vollstaendige als Keep, nichts wird geloescht
+            Remove-HUOldBackups -Root $Root -TenantKey 'TGEMISCHT2' -Keep 3 | Should -Be 0
+            @(Get-HUBackupList -Root $Root -TenantKey 'TGEMISCHT2').Count | Should -Be 5
+        }
+    }
+    It 'Aufbewahrung: vollstaendige Staende werden nie durch unvollstaendige verdraengt' {
+        InModuleScope HU.Intune -Parameters @{ Root = $script:BakRoot } {
+            param($Root)
+            $plan = [ordered]@{ '2020-01-01_080000' = $true; '2020-01-02_080000' = $true }
+            foreach ($tag in 3..7) { $plan[('2020-01-0{0}_080000' -f $tag)] = $false }
+            foreach ($n in $plan.Keys) {
+                $d = Join-Path (Join-Path $Root 'TVOLL') $n
+                New-Item -ItemType Directory -Path $d -Force | Out-Null
+                Write-HUBackupJson (Join-Path $d 'index.json') ([pscustomobject]@{ Errors = $(if ($plan[$n]) { 0 } else { 1 }); Complete = $plan[$n]; Items = @() })
+            }
+            Remove-HUOldBackups -Root $Root -TenantKey 'TVOLL' -Keep 2 | Should -Be 0
+            $left = @(Get-HUBackupList -Root $Root -TenantKey 'TVOLL')
+            @($left | Where-Object Complete).Name | Should -Be @('2020-01-02_080000', '2020-01-01_080000')
+            $left.Count | Should -Be 7
+        }
+    }
 }
 
 Describe 'Fix 2.6.28: Analyse bricht bei gleichnamigen Gruppen ab' {

@@ -3188,6 +3188,7 @@ function Get-HUBackupList {
 # alte Staende entfernen (die neuesten $Keep bleiben)
 # Alte Staende entfernen: hoechstens $Keep vollstaendige; mit $MaxDays > 0 zusaetzlich alles aelter als $MaxDays Tage
 # (Ablaufdatum - Sicherungen enthalten vollstaendige Richtlinien). Der neueste vollstaendige Stand bleibt immer.
+# Gibt es keinen vollstaendigen Stand, bleiben hoechstens $Keep unvollstaendige (die neuesten).
 # Sicherungen vor dem Zurueckschreiben (_vor-zurueckschreiben) laufen mit demselben Ablaufdatum ab.
 function Remove-HUOldBackups {
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$TenantKey, [int]$Keep = 30, [int]$MaxDays = 0, [datetime]$Now = (Get-Date))
@@ -3200,6 +3201,11 @@ function Remove-HUOldBackups {
     $limit = if ($keepFull.Count -ge $Keep) { $keepFull[-1].Time } else { [datetime]::MinValue }
     if ($MaxDays -gt 0 -and $Now.AddDays(-$MaxDays) -gt $limit) { $limit = $Now.AddDays(-$MaxDays) }
     $old = @($all | Where-Object { ($_.Complete -and $keepFull -notcontains $_) -or (-not $_.Complete -and $_.Time -lt $limit) })
+    # ohne einen einzigen vollstaendigen Stand: hoechstens $Keep unvollstaendige (die neuesten) behalten, sonst waechst der Ordner unbegrenzt
+    if (-not @($all | Where-Object Complete).Count) {
+        $over = @($all | Select-Object -Skip $Keep)
+        $old = @($all | Where-Object { $old -contains $_ -or $over -contains $_ })
+    }
     foreach ($o in $old) { Remove-Item -LiteralPath $o.Folder -Recurse -Force -ErrorAction SilentlyContinue }
     $n = $old.Count
     if ($MaxDays -gt 0) {
