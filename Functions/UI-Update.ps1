@@ -67,6 +67,13 @@ function Set-HUUpdateButton([string]$RemoteVer = '', [bool]$Pre = $false) {
     }
 }
 
+# Versionsvergleich (rein): >0 = im Kanal neuer, 0 = gleich, <0 = installiert neuer; $null = eine der Versionen nicht lesbar
+function Compare-HUUpdateVersion([string]$Remote, [string]$Local) {
+    $r = $null; $l = $null
+    if (-not [Version]::TryParse("$Remote".Trim(), [ref]$r) -or -not [Version]::TryParse("$Local".Trim(), [ref]$l)) { return $null }
+    return $r.CompareTo($l)
+}
+
 # Update-Pruefung im Hintergrund. -Quiet: nur bei neuer Version etwas protokollieren
 function Invoke-UpdateCheck([switch]$Quiet) {
     $cfg = Update-UpdateConfig
@@ -106,9 +113,13 @@ function Invoke-UpdateCheck([switch]$Quiet) {
         $chan = if ($cfg.UseBranch) { "Branch $($cfg.Branch)" } else { "Kanal $(Format-HUChannel $cfg.Channel)" }
         if ($r -match '^REL:([^|]+)\|([^|]*)\|(True|False)$') {
             $remote = $Matches[1].Trim(); $pre = ($Matches[3] -eq 'True')
-            $cmp = 0
-            try { $cmp = ([Version]$remote).CompareTo([Version]$script:Version) } catch { $cmp = 0 }
-            if ($cmp -gt 0) {
+            $cmp = Compare-HUUpdateVersion $remote $script:Version
+            if ($null -eq $cmp) {
+                # nicht lesbar ist nicht "aktuell" - auch beim stillen Start melden
+                $script:UpdateAvailable = $false
+                Write-HULogWarn "Update-Pruefung: Version im $chan nicht lesbar ('$remote', installiert v$($script:Version)) - Update-Stand unbekannt"
+                Set-HUUpdateButton
+            } elseif ($cmp -gt 0) {
                 $script:UpdateAvailable = $true; $script:UpdateRemoteVer = $remote
                 Write-HULogWarn "UPDATE VERFUEGBAR: v$remote$(if ($pre) { ' (Test)' }) - installiert v$($script:Version), $chan - Knopf 'Update' oben rechts"
                 Set-HUUpdateButton $remote $pre

@@ -282,7 +282,7 @@ kbd { font: 500 .85em/1 var(--f-mono); padding: 2px 6px; border-radius: 5px; bor
       <div>
         <h4>So gehst du vor</h4>
         <ol class="steps">
-          <li><span>Reiter <span class="ui">Wartung</span> › <span class="ui">Mit KI erstellen</span>: Aufgabe in einem Satz beschreiben, Prompt kopieren, in ChatGPT, Claude oder Copilot einfügen, Antwort zurück einfügen.</span></li>
+          <li><span>Reiter <span class="ui">Wartung</span> › <span class="ui">Mit KI erstellen</span>: Aufgabe in einem Satz beschreiben, Prompt kopieren, in einen KI-Assistenten einfügen, Antwort zurück einfügen.</span></li>
           <li><span><span class="ui">Prüfen</span> findet typische Fehler, <span class="ui">In Sandbox testen</span> lässt das Paket ablaufen wie Intune – als SYSTEM, ohne Netzwerk.</span></li>
           <li><span>Tenants, Zielgruppe und Zeitplan wählen, <span class="ui">Hochladen &amp; zuweisen</span>.</span></li>
           <li><span><span class="ui">Ergebnisse</span>: je Gerät kein Problem, Problem, behoben oder Fehler – mit Ausgabe des Skripts.</span></li>
@@ -456,11 +456,11 @@ kbd { font: 500 .85em/1 var(--f-mono); padding: 2px 6px; border-radius: 5px; bor
         <h4>So gehst du vor</h4>
         <ol class="steps">
           <li><span>Reiter <span class="ui">Muster</span>: ein mitgeliefertes Paket (z. B. <i>CA-Grundschutz</i>, <i>CA Schule</i>) nehmen oder <span class="ui">☁ Microsoft-Vorlagen holen …</span>.</span></li>
-          <li><span><span class="ui">Muster anwenden</span>: Schulen anhaken, Gruppen zuordnen (z. B. Lehrkräfte), Vorschau ansehen. Jede Richtlinie kommt im Modus <i>Nur Bericht</i> an, die Notfallkonten jeder Schule sind ausgenommen.</span></li>
+          <li><span><span class="ui">Muster anwenden</span>: Schulen anhaken, Gruppen zuordnen (z. B. Lehrkräfte), Vorschau ansehen. Jede Richtlinie kommt im Modus <i>Nur Bericht</i> an (Richtlinien mit Benutzeraktionen ausgeschaltet), die Notfallkonten jeder Schule sind ausgenommen. Hat ein Eintrag Rückfragen, setzt du in der Vorschau die Haken <i>Verstanden</i>, erst dann geht <span class="ui">Anwenden</span>.</span></li>
           <li><span>Ein paar Tage laufen lassen, im Entra-Anmeldeprotokoll bzw. im Tenant-Vergleich prüfen, wen es treffen würde – dann im Portal einschalten.</span></li>
           <li><span>Falls doch etwas nicht passt: <span class="ui">Rückgängig</span> nimmt das ganze Paket wieder zurück.</span></li>
         </ol>
-        <div class="meta"><span>immer erst Nur Bericht</span><span>Rechte nur für die Dauer des Ablaufs</span></div>
+        <div class="meta"><span>erst Nur Bericht oder aus</span><span>Rechte nur für die Dauer des Ablaufs</span></div>
       </div>
       <div>
         <h4>Was du am Ende hast</h4>
@@ -543,7 +543,7 @@ kbd { font: 500 .85em/1 var(--f-mono); padding: 2px 6px; border-radius: 5px; bor
         <ol class="steps">
           <li><span>Reiter <span class="ui">Muster</span>: Paket wählen, <span class="ui">⬆ Exportieren …</span> – die Prüfansicht zeigt, was mitgeht und was gesperrt ist. Datei <code>.humuster</code> samt Prüfsumme weitergeben.</span></li>
           <li><span>Die Kollegin zieht die Datei auf ihre Bibliothek, sieht sich das Paket an und bestätigt es als geprüft.</span></li>
-          <li><span><span class="ui">Muster anwenden</span> bringt es in ihre Tenants – Conditional Access immer im Modus <i>Nur Bericht</i>, Gruppen werden zugeordnet.</span></li>
+          <li><span><span class="ui">Muster anwenden</span> bringt es in ihre Tenants – Conditional Access im Modus <i>Nur Bericht</i> (Richtlinien mit Benutzeraktionen ausgeschaltet), Gruppen werden zugeordnet.</span></li>
           <li><span>Oder ganz ohne Kollegen: <span class="ui">☁ Microsoft-Vorlagen holen …</span> legt die Vorlagen für bedingten Zugriff als Paket an.</span></li>
         </ol>
         <div class="meta"><span>bereinigt und beim Import geprüft</span><span>ungeprüft bis zur Bestätigung</span></div>

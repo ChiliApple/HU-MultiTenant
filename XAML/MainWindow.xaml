@@ -273,10 +273,6 @@
                                             <StackPanel Grid.Column="1" Margin="12,0,0,0">
                                                 <CheckBox x:Name="chkDryRun" Content="DRY-RUN (nur Vorschau)" Foreground="#FF9800"
                                                           Style="{StaticResource DarkCheckBox}" IsEnabled="False"/>
-                                                <CheckBox x:Name="chkLogging" Content="Ausgabe protokollieren" IsChecked="True"
-                                                          Style="{StaticResource DarkCheckBox}"/>
-                                                <CheckBox x:Name="chkKeepConnected" Content="Verbunden bleiben" IsChecked="True"
-                                                          Style="{StaticResource DarkCheckBox}"/>
                                             </StackPanel>
                                         </Grid>
                                         <Border x:Name="pnlCustomParams" Background="#252526" CornerRadius="4" Padding="8" Margin="0,8,0,0" Visibility="Collapsed">
@@ -1100,7 +1096,7 @@
                                                 <Button x:Name="btnWuPauseQ" Content="&#x23F8; Qualitaet pausieren" Style="{StaticResource ToolButton}" FontSize="11" Padding="8,2" Margin="0,0,4,4" ToolTip="35 Tage ab jetzt; erneut klicken = verlaengern"/>
                                                 <Button x:Name="btnWuPauseF" Content="&#x23F8; Feature pausieren" Style="{StaticResource ToolButton}" FontSize="11" Padding="8,2" Margin="0,0,4,4" ToolTip="35 Tage ab jetzt; erneut klicken = verlaengern"/>
                                                 <Button x:Name="btnWuResume" Content="&#x25B6; Fortsetzen" Style="{StaticResource ToolButton}" FontSize="11" Padding="8,2" Margin="0,0,12,4" ToolTip="Alle Pausen dieses Rings aufheben"/>
-                                                <Button x:Name="btnWuDelete" Content="Entfernen" Style="{StaticResource ToolButton}" FontSize="11" Padding="8,2" Margin="0,0,4,4" ToolTip="Profil in allen genannten Tenants loeschen"/>
+                                                <Button x:Name="btnWuDelete" Content="Loeschen ..." Style="{StaticResource ToolButton}" FontSize="11" Padding="8,2" Margin="0,0,4,4" ToolTip="Profil in allen genannten Tenants loeschen (mit Rueckfrage, Stand wird vorher gesichert)"/>
                                             </WrapPanel>
                                         </StackPanel>
                                         </ScrollViewer>
@@ -1139,7 +1135,7 @@
                                                 <TextBlock Text="Mit KI erstellen" Foreground="#CE93D8" FontWeight="SemiBold" Margin="0,0,0,4"/>
                                                 <DockPanel>
                                                     <Button x:Name="btnRemAiCopy" DockPanel.Dock="Right" Content="Prompt kopieren" Background="#6A1B9A" Style="{StaticResource DarkButton}" FontSize="11" Margin="6,0,0,0"
-                                                            ToolTip="Kopiert eine Anweisung mit allen Intune-Regeln - in ChatGPT/Claude/Copilot einfuegen"/>
+                                                            ToolTip="Kopiert eine Anweisung mit allen Intune-Regeln - in einen KI-Assistenten einfuegen"/>
                                                     <TextBox x:Name="txtRemAiTask" Style="{StaticResource DarkTextBox}" ToolTip="In einem Satz: was soll geprueft und repariert werden?"/>
                                                 </DockPanel>
                                                 <DockPanel Margin="0,4,0,0">

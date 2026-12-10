@@ -424,7 +424,7 @@ function Show-HUWuDetail {
     # 074 B6: verschiedene Werte je Tenant - angezeigt wird der erste; gesendet wird je Tenant nur, was sich dort aendert
     $c['txtWuDetInfo'].Foreground = Get-HUBrush '#AAAAAA' 'Fg'
     if ("$($g.Einstellung)" -like 'je Tenant verschieden*') {
-        $c['txtWuDetInfo'].Text += " ACHTUNG: Die Tenants haben unterschiedliche Werte - angezeigt sind die von $((Get-HUWuTenantNames)[@($g.Items)[0].Tenant]). Beim Speichern wird je Tenant nur geaendert, was vom Eingetragenen abweicht."
+        $c['txtWuDetInfo'].Text += " ACHTUNG: Die Tenants haben unterschiedliche Werte - angezeigt sind die von $((Get-HUWuTenantNames)[@($g.Items)[0].Tenant]). Geschrieben werden nur Felder, die du aenderst. Ein Tenant, der den Wert schon hat, bleibt unveraendert."
         $c['txtWuDetInfo'].Foreground = Get-HUBrush '#FFB74D' 'Fg'
     }
     # Zuweisungen nach Ziel-Text zusammenfassen; je Tenant der eigene Schluessel (Gruppen-IDs sind je Tenant verschieden)
@@ -483,7 +483,7 @@ function Show-HUWuDetail {
     $c['btnWuSave'].Visibility = $(if ($g.Art -in 'Update-Ring', 'Feature-Update', 'Treiber-Update') { 'Visible' } else { 'Collapsed' })
     foreach ($b in 'btnWuPauseQ', 'btnWuPauseF', 'btnWuResume') { $c[$b].Visibility = $(if ($ring) { 'Visible' } else { 'Collapsed' }) }
     $c['btnWuDelete'].Visibility = $(if ($g.Art -in 'Feature-Update', 'Expedite', 'Treiber-Update', 'Update-Ring') { 'Visible' } else { 'Collapsed' })
-    $c['btnWuDelete'].ToolTip = $(if ($g.Art -eq 'Update-Ring') { 'Update-Ring loeschen - nur wenn er nicht zugewiesen ist' } else { 'Profil loeschen (Stand wird vorher gesichert)' })
+    $c['btnWuDelete'].ToolTip = $(if ($g.Art -eq 'Update-Ring') { 'Update-Ring in allen genannten Tenants loeschen (mit Rueckfrage) - nur wenn er nicht zugewiesen ist' } else { 'Profil in allen genannten Tenants loeschen (mit Rueckfrage, Stand wird vorher gesichert)' })
     # Alle Geraete / Alle Benutzer nur bei Ringen (Profile: nur Geraetegruppen)
     foreach ($ci in $c['cmbWuTarget'].Items) { if ("$($ci.Tag)" -in 'allDevices', 'allUsers') { $ci.IsEnabled = $ring } }
     if (-not $ring -and "$($c['cmbWuTarget'].SelectedItem.Tag)" -in 'allDevices', 'allUsers') { $c['cmbWuTarget'].SelectedIndex = 0 }
@@ -574,7 +574,7 @@ function Start-HUWuJob([string]$Op, [object[]]$Work, [hashtable]$P, [string]$Wha
                             $inf = @{}
                             $f = Remove-HUWuProfile -TenantKey $tk -Settings $Settings -Art $x.Art -Id $x.Id -Force:([bool]$x.Force) -Info $inf
                             $za = @($inf.Assignments)
-                            $msg = "$($x.Name) [$($x.Art), $($x.Id)]: entfernt$(if ($za.Count) { ", hatte $($za.Count) Zuweisung(en): $($za -join ', ')" } else { ', ohne Zuweisung' }) (vorher: $f)"
+                            $msg = "$($x.Name) [$($x.Art), $($x.Id)]: geloescht$(if ($za.Count) { ", hatte $($za.Count) Zuweisung(en): $($za -join ', ')" } else { ', ohne Zuweisung' }) (vorher: $f)"
                         }
                         'newFeature' { $id = New-HUWuFeatureProfile -TenantKey $tk -Settings $Settings -Name $P.Name -Version $P.Version -Rollout $P.Rollout -Win10Fallback ([bool]$P.Win10); $msg = "'$($P.Name)' [Feature-Update, $id] angelegt (ohne Zuweisung): Zielversion $($P.Version)" }
                         'newExpedite' { $id = New-HUWuExpedite -TenantKey $tk -Settings $Settings -Name $P.Name -Release $P.Release -RebootDays $P.Reboot; $msg = "'$($P.Name)' [Expedite, $id] angelegt (ohne Zuweisung): Update $($P.Release), Neustart nach $($P.Reboot) T." }
@@ -776,7 +776,7 @@ function Start-HUWuDelete {
         if (-not (Confirm-HU -Warning "ACHTUNG - diese Profile sind zugewiesen:`n`n$($lines -join "`n")`n`n$why`n`nTrotzdem loeschen? Empfohlen: Nein und erst unten die Zuweisungen entfernen.")) { return }
         foreach ($w in $work) { if (@($asgd | Where-Object { $_.It.Tenant -eq $w.Tenant -and $_.It.Id -eq $w.Id }).Count) { $w.Force = $true } }
     }
-    Start-HUWuJob 'delete' $work @{} "Entfernen ($($work.Count))"
+    Start-HUWuJob 'delete' $work @{} "Loeschen ($($work.Count))"
 }
 
 # + Feature-Update / + Expedite: kleines Fenster, angelegt in den angehakten Tenants ohne Zuweisung (wie Wartung)

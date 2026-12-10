@@ -5,7 +5,8 @@
     Tenant -> Rechte (zeitweise erteilen) -> Zuordnen (Gruppen, Laender) -> Vorschau -> Ausfuehren -> Abschluss.
 .NOTES
     Dot-Source aus Main.ps1. Logik in Core\HU.MusterApply.psm1 (Plan, Markierung, Sperre, Durchgang, Rueckgaengig).
-    Schreibt nichts ohne Bestaetigung mit eingetipptem Tenant-Namen; Conditional Access immer neu und "Nur Bericht".
+    Schreibt nichts ohne Bestaetigung mit eingetipptem Tenant-Namen; Conditional Access immer neu und "Nur Bericht" (mit Benutzeraktionen ausgeschaltet).
+    Rueckfragen des Plans (Confirms) sind Pflicht-Haken in der Vorschau, Warnungen stehen bei der Zeile und darunter.
     Rechte: nur die fehlenden werden erteilt (Admin-Anmeldung im Browser), die Markierung steht VOR dem Erteilen;
     "Rechte zurueckgeben" entzieht genau die selbst erteilten. Zielmaschine: der PC, auf dem HU-MultiTenant laeuft.
 #>
@@ -135,7 +136,7 @@ function Show-HUMusterApply {
     $sel = Get-HUMusterSelectionUi
     if (-not $sel) { Show-HUMessage 'Bitte links mindestens ein Paket anhaken - diese Pakete werden angewendet.' -Icon Info; return }
     if ($script:MA) { try { $script:MA.W.Activate() } catch { }; return }
-    # 2.5.7: importierte, ungepruefte Pakete zuerst ansehen und bestaetigen (Udo 27.10.)
+    # 2.5.7: importierte, ungepruefte Pakete zuerst ansehen und bestaetigen (Betreiber 27.10.)
     if (-not (Confirm-HUMuChecked @($sel.Packages))) { return }
     $sel = Get-HUMusterSelectionUi
     $x = @'
@@ -198,6 +199,10 @@ function Show-HUMusterApply {
                     <TextBlock TextWrapping="Wrap" x:Name="lblType" Foreground="#FF8A65" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <TextBox x:Name="txtType" Width="240" Style="{StaticResource DarkTextBox}" FontSize="12" ToolTip="Zur Sicherheit den Namen des Ziel-Tenants eintippen"/>
                 </StackPanel>
+                <ScrollViewer x:Name="scrCf" DockPanel.Dock="Bottom" MaxHeight="200" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0" Visibility="Collapsed"
+                              ToolTip="Rueckfragen und Warnungen der angehakten Eintraege - Anwenden geht erst, wenn alle Rueckfragen bestaetigt sind">
+                    <StackPanel x:Name="pnlCf"/>
+                </ScrollViewer>
                 <DataGrid x:Name="gridPrev" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" HeadersVisibility="Column" CanUserAddRows="False" IsReadOnly="True"
                           ToolTip="Haken = wird angewendet. Gesperrte und schon gleiche Eintraege werden nie geschrieben.">
                     <DataGrid.Columns>
@@ -259,7 +264,7 @@ function Show-HUMusterApply {
     $mt = [regex]::Match($theme, '(?s)<ResourceDictionary[^>]*>(.*)</ResourceDictionary>')
     $d = New-HUWindow -XamlText ($x.Replace('<!--HU:THEME-->', $mt.Groups[1].Value))
     $w = $d.Window; $c = $d.C
-    $S = @{ W = $w; C = $c; LoginPending = $false; Sid = [guid]::NewGuid().ToString('N'); Closed = $false; LoginCtl = $null; Sel = $sel; Step = 1; Tenant = ''; Needed = @(); Rights = $null; RightsOk = $false; Bg = $null; Login = $null; Logins = @{}; Queue = @(); Off = @{}
+    $S = @{ W = $w; C = $c; LoginPending = $false; Sid = [guid]::NewGuid().ToString('N'); Closed = $false; LoginCtl = $null; Sel = $sel; Step = 1; Tenant = ''; Needed = @(); Rights = $null; RightsOk = $false; Bg = $null; Login = $null; Logins = @{}; Queue = @(); Off = @{}; CfOk = @{}; CfSig = ''; Prev = @()
         Rows = @(); Slots = $null; Groups = @{}; Countries = @{}; RunFile = ''; Running = $false; Cancel = [hashtable]::Synchronized(@{ Stop = $false }); Prog = [hashtable]::Synchronized(@{ Lines = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)); Total = 0; Done = $false }) }
     $script:MA = $S
     $c.lblPkgs.Text = "Pakete: $($sel.Titles)"
@@ -275,7 +280,7 @@ function Show-HUMusterApply {
             $ch.Add_Checked({ & $script:MA.Upd }); $ch.Add_Unchecked({ & $script:MA.Upd })
             [void]$c.pnlTenants.Children.Add($ch); $ch })
     $S.Queue = @(); $S.QIndex = 0
-    $c.lblT1.Text = "Es werden $(@($sel.Packages | ForEach-Object { @($_.Items) }).Count) Eintraege aus $(@($sel.Packages).Count) Paket(en) geprueft. Conditional Access kommt immer NEU im Modus 'Nur Bericht' an, Intune ohne Zuweisungen; die Notfallkonten des Ziels werden ausgenommen.`n`nBenoetigte Schreibrechte: $(if ($S.Needed.Count) { $S.Needed -join ', ' } else { 'keine' })."
+    $c.lblT1.Text = "Es werden $(@($sel.Packages | ForEach-Object { @($_.Items) }).Count) Eintraege aus $(@($sel.Packages).Count) Paket(en) geprueft. Conditional Access kommt immer NEU an, im Modus 'Nur Bericht' (Richtlinien mit Benutzeraktionen ausgeschaltet), Intune ohne Zuweisungen; die Notfallkonten des Ziels werden ausgenommen. Rueckfragen der Eintraege werden in der Vorschau bestaetigt.`n`nBenoetigte Schreibrechte: $(if ($S.Needed.Count) { $S.Needed -join ', ' } else { 'keine' })."
 
     $S.ShowStep = {
         param([int]$n)
@@ -299,7 +304,7 @@ function Show-HUMusterApply {
             1 { [bool]@($S.TenantChecks | Where-Object { $_.IsChecked }).Count }
             2 { $S.RightsOk -and (-not $S.NeedBg -or ($S.Bg -and $S.Bg.Ok)) }
             3 { [bool]@($S.Rows).Count }
-            4 { [bool]@($S.Prev | Where-Object { $_.Take }).Count -and "$($c.txtType.Text)".Trim() -eq (Get-HUAnaTenantName $S.Tenant) }
+            4 { & $S.BuildCf; [bool]@($S.Prev | Where-Object { $_.Take }).Count -and "$($c.txtType.Text)".Trim() -eq (Get-HUAnaTenantName $S.Tenant) -and -not (& $S.CfOpen) }
             default { $false }
         }
         $c.btnNext.IsEnabled = [bool]$ok -and -not $S.Busy
@@ -469,8 +474,13 @@ function Show-HUMusterApply {
         # beim vorigen Tenant abgewaehlte Eintraege bleiben aus (nur Abwahl wird uebernommen - Angleichen/Zusatzkopien nie automatisch an)
         $S.Prev = @(foreach ($r in @($S.Rows)) {
                 $off = $S.Off.ContainsKey("$($r.Typ)|$($r.Name)".ToLowerInvariant())
-                [pscustomobject]@{ Take = ([bool]$r.Default -and -not $off); CanTake = ($r.Status -notin 'gesperrt', 'gleich'); StatusText = "$($map[$r.Status])"; Status = $r.Status; Typ = $r.Typ; Name = $r.Name; Paket = $r.Paket; Reason = $r.Reason; Row = $r }
+                # Hinweis-Spalte: Grund, Warnungen des Plans und ob Rueckfragen zu bestaetigen sind (der Kern behaelt Reason unveraendert)
+                $wn = @($(if ($r.PSObject.Properties['Warnings']) { $r.Warnings }) | Where-Object { "$_" } | ForEach-Object { "Achtung: $_" })
+                $nc = @($(if ($r.PSObject.Properties['Confirms']) { $r.Confirms }) | Where-Object { "$_" }).Count
+                $hint = (@("$($r.Reason)") + $wn + @($(if ($nc -and $r.Status -notin 'gesperrt', 'gleich') { "$nc Rueckfrage(n), angehakt unten zu bestaetigen." })) | Where-Object { $_ }) -join ' '
+                [pscustomobject]@{ Take = ([bool]$r.Default -and -not $off); CanTake = ($r.Status -notin 'gesperrt', 'gleich'); StatusText = "$($map[$r.Status])"; Status = $r.Status; Typ = $r.Typ; Name = $r.Name; Paket = $r.Paket; Reason = $hint; Row = $r }
             })
+        $S.CfSig = $null
         $c.gridPrev.ItemsSource = $S.Prev
         $cnt = { param($st) @($script:MA.Rows | Where-Object { $_.Status -eq $st }).Count }
         $nOff = @($S.Prev | Where-Object { $_.Row.Default -and -not $_.Take }).Count
@@ -478,6 +488,44 @@ function Show-HUMusterApply {
         $c.lblType.Text = "Zum Bestaetigen '$(Get-HUAnaTenantName $S.Tenant)' eintippen:"
         $c.txtType.Text = ''
         & $S.Upd
+    }
+    # Rueckfragen und Warnungen der angehakten Eintraege (wie beim einzelnen Zurueckschreiben: 'Verstanden'-Haken, Pflicht vor dem Schreiben).
+    # Neu aufgebaut nur, wenn sich die angehakten Eintraege aendern; gesetzte Haken bleiben je Eintrag und Text gemerkt (CfOk).
+    $S.CfRows = { @($script:MA.Prev | Where-Object { $_.Take -and $_.CanTake -and (@($_.Row.Confirms | Where-Object { "$_" }).Count -or @($_.Row.Warnings | Where-Object { "$_" }).Count) }) }
+    $S.CfKey = { param($r, [string]$t) "$($r.Typ)|$($r.Name)|$t".ToLowerInvariant() }
+    $S.CfOpen = { $S = $script:MA; @(foreach ($p in @($S.Prev | Where-Object { $_.Take -and $_.CanTake })) { foreach ($cf in @($p.Row.Confirms | Where-Object { "$_" })) { if (-not $S.CfOk[(& $S.CfKey $p.Row "$cf")]) { $cf } } }).Count }
+    $S.CfDone = { param($r) $S = $script:MA; return , [string[]]@(@($r.Confirms) | Where-Object { "$_" -and $S.CfOk[(& $S.CfKey $r "$_")] } | ForEach-Object { "$_" }) }
+    $S.BuildCf = {
+        $S = $script:MA; $c = $S.C; $w = $S.W
+        $list = @(& $S.CfRows)
+        $sig = (@($list | ForEach-Object { "$($_.Typ)|$($_.Name)" }) -join "`n")
+        if ($null -ne $S.CfSig -and $sig -eq $S.CfSig) { return }
+        $S.CfSig = $sig
+        $c.pnlCf.Children.Clear()
+        $c.scrCf.Visibility = $(if ($list.Count) { 'Visible' } else { 'Collapsed' })
+        foreach ($p in $list) {
+            $h = New-Object System.Windows.Controls.TextBlock
+            $h.Text = "$($p.Typ): $($p.Name)"; $h.TextWrapping = 'Wrap'; $h.Margin = '0,4,0,2'; $h.FontSize = 12; $h.FontWeight = 'SemiBold'; $h.Foreground = Get-HUBrush '#E0E0E0' 'Fg'
+            [void]$c.pnlCf.Children.Add($h)
+            foreach ($wn in @($p.Row.Warnings | Where-Object { "$_" })) {
+                $t = New-Object System.Windows.Controls.TextBlock
+                $t.Text = "Achtung: $wn"; $t.TextWrapping = 'Wrap'; $t.Margin = '0,2,0,2'; $t.FontSize = 12; $t.Foreground = Get-HUBrush '#FFB74D' 'Fg'
+                [void]$c.pnlCf.Children.Add($t)
+            }
+            foreach ($cf in @($p.Row.Confirms | Where-Object { "$_" })) {
+                $cb = New-Object System.Windows.Controls.CheckBox
+                # Inhalt als umbrechender Text: lange Rueckfragen (rund 200 Zeichen) wuerden als reiner Text abgeschnitten
+                $ct = New-Object System.Windows.Controls.TextBlock; $ct.Text = "Verstanden: $cf"; $ct.TextWrapping = 'Wrap'
+                $cb.Content = $ct; $cb.Foreground = Get-HUBrush '#FF8A65' 'Fg'; $cb.Margin = '0,3,0,3'; $cb.FontSize = 12
+                try { $cb.Style = $w.FindResource('DarkCheckBox') } catch { }
+                $cb.ToolTip = 'Vor dem Anwenden bewusst bestaetigen'
+                $cb.Tag = (& $S.CfKey $p.Row "$cf")
+                $cb.IsChecked = [bool]$S.CfOk["$($cb.Tag)"]
+                $cb.Add_Checked({ $script:MA.CfOk["$($this.Tag)"] = $true; & $script:MA.Upd })
+                $cb.Add_Unchecked({ $script:MA.CfOk["$($this.Tag)"] = $false; & $script:MA.Upd })
+                [void]$c.pnlCf.Children.Add($cb)
+            }
+        }
     }
     $c.gridPrev.Add_BeginningEdit({ param($sd, $e) $it = $e.Row.Item; if ($it -and $it.Status -in 'gesperrt', 'gleich') { $e.Cancel = $true } })
     $c.gridPrev.Add_CurrentCellChanged({ & $script:MA.Upd })
@@ -514,7 +562,7 @@ function Show-HUMusterApply {
         $c.lblT5.Text = "Wird angewendet: $($todo.Count) Eintraege nach $(Get-HUAnaTenantName $S.Tenant) ..."
         try { [void](Write-HUMaMarker -TenantKey $S.Tenant -Stage 'laeuft') } catch { }
         # Status und Reason aus der Vorschau mitgeben: Invoke-HUMaStep vergleicht damit (060 B2) - ohne sie galt jede angehakte Zusatzkopie "(von Muster)" als geaendert
-        $rows = @($todo | ForEach-Object { [pscustomobject]@{ Order = $_.Order; Typ = $_.Typ; Name = $_.Name; Paket = $_.Paket; PaketId = $_.PaketId; Folder = $_.Folder; File = $_.File; Id = $_.Id; Source = $_.Source; Status = $_.Status; Reason = $_.Reason } })
+        $rows = @($todo | ForEach-Object { [pscustomobject]@{ Order = $_.Order; Typ = $_.Typ; Name = $_.Name; Paket = $_.Paket; PaketId = $_.PaketId; Folder = $_.Folder; File = $_.File; Id = $_.Id; Source = $_.Source; Status = $_.Status; Reason = $_.Reason; Confirmed = (& $S.CfDone $_) } })
         $tm = New-Object System.Windows.Threading.DispatcherTimer; $tm.Interval = [TimeSpan]::FromMilliseconds(600)
         $tm.Add_Tick({
                 $S2 = $script:MA; if (-not $S2) { $this.Stop(); return }
@@ -548,7 +596,7 @@ function Show-HUMusterApply {
                 $S2.C.gridRun.ItemsSource = @($S2.Prog.Lines.ToArray())
                 $S2.RunFile = $(if ($r) { $r.RunFile } else { '' })
                 $ok = @($S2.Prog.Lines | Where-Object { $_.Ergebnis -eq 'ok' }).Count
-                $S2.C.lblT5.Text = "Ergebnis: $ok von $($S2.Prog.Total) angewendet$(if ($r) { " ($($r.State))" }). Conditional Access steht auf 'Nur Bericht' - nach der Pruefung im Anmeldeprotokoll im Portal einschalten; Intune ohne Zuweisungen.`n$(if ($S2.QIndex -lt @($S2.Queue).Count - 1) { 'Die erteilten Rechte bleiben bis zum letzten Tenant und werden dann fuer alle gesammelt zurueckgegeben.' } elseif (@(& $S2.OpenRights).Count) { "Jetzt die erteilten Rechte zurueckgeben (Knopf unten, $(@(& $S2.OpenRights).Count) Tenant(s) auf einmal)." } else { 'Es sind keine erteilten Rechte offen.' })"
+                $S2.C.lblT5.Text = "Ergebnis: $ok von $($S2.Prog.Total) angewendet$(if ($r) { " ($($r.State))" }). Conditional Access steht auf 'Nur Bericht' (Richtlinien mit Benutzeraktionen ausgeschaltet) - nach der Pruefung im Anmeldeprotokoll im Portal einschalten; Intune ohne Zuweisungen.`n$(if ($S2.QIndex -lt @($S2.Queue).Count - 1) { 'Die erteilten Rechte bleiben bis zum letzten Tenant und werden dann fuer alle gesammelt zurueckgegeben.' } elseif (@(& $S2.OpenRights).Count) { "Jetzt die erteilten Rechte zurueckgeben (Knopf unten, $(@(& $S2.OpenRights).Count) Tenant(s) auf einmal)." } else { 'Es sind keine erteilten Rechte offen.' })"
                 for ($i = 0; $i -lt $S2.StepLbl.Count; $i++) { $S2.StepLbl[$i].Foreground = Get-HUBrush $(if ($i -lt 5) { '#81C784' } else { '#E0E0E0' }) 'Fg' }
                 $S2.C.pnlDone.Visibility = 'Visible'
                 $S2.C.btnUndo.IsEnabled = [bool]$S2.RunFile
@@ -607,7 +655,7 @@ function Show-HUMusterApply {
         $tk = "$($S.Queue[$S.QIndex])"
         if ($S.Tenant -and $S.Tenant -ne $tk) { Exit-HUMaLock $S.Tenant }
         try { Enter-HUMaLock $tk } catch { Show-HUMessage "$($_.Exception.Message)" -Icon Warning -Owner $S.W; return $false }
-        $S.Tenant = $tk; $S.Rows = @(); $S.Groups = @{}; $S.RightsOk = $false; $S.Bg = $null; $S.Login = $null; $S.RunFile = ''; $S.Missing = @(); $S.Present = @()
+        $S.Tenant = $tk; $S.Rows = @(); $S.Groups = @{}; $S.RightsOk = $false; $S.Bg = $null; $S.Login = $null; $S.RunFile = ''; $S.Missing = @(); $S.Present = @(); $S.CfOk = @{}; $S.CfSig = $null
         $S.Prog.Lines.Clear(); $S.Prog.Total = 0; $S.Prog.Done = $false
         $c.gridRun.ItemsSource = $null; $c.gridRights.ItemsSource = $null; $c.pnlMap.Children.Clear(); $c.lblBg.Text = ''
         $c.pnlDone.Visibility = 'Collapsed'; $c.btnNextTenant.Visibility = 'Collapsed'; $c.prg.Value = 0
@@ -639,7 +687,7 @@ function Show-HUMusterApply {
                 4 {
                     $n = @($S2.Prev | Where-Object { $_.Take -and $_.Status -notin 'gesperrt', 'gleich' }).Count
                     $al = @($S2.Prev | Where-Object { $_.Take -and $_.Status -eq 'angleichen' }).Count
-                    if (-not (Confirm-HU "$n Eintrag/Eintraege jetzt nach $(Get-HUAnaTenantName $S2.Tenant) anwenden?$(if ($al) { "`n`nDavon $al ANGLEICHEN (bestehende Objekte werden geaendert, vorher gesichert)." })`n`nConditional Access: neu, Nur Bericht. Intune: ohne Zuweisungen." -Warning -Owner $S2.W)) { return }
+                    if (-not (Confirm-HU "$n Eintrag/Eintraege jetzt nach $(Get-HUAnaTenantName $S2.Tenant) anwenden?$(if ($al) { "`n`nDavon $al ANGLEICHEN (bestehende Objekte werden geaendert, vorher gesichert)." })`n`nConditional Access: neu, Nur Bericht (mit Benutzeraktionen ausgeschaltet). Intune: ohne Zuweisungen." -Warning -Owner $S2.W)) { return }
                     & $S2.Run
                 }
             }
