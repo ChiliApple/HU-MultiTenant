@@ -313,6 +313,18 @@ Describe 'Fix 2.6.28: Sicherung vor Windows-Update-Aenderungen folgt APPDATA' {
             Test-Path -LiteralPath $f | Should -BeTrue
         } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }   # auch bei Fehlschlag aufraeumen (sonst bliebe sie im echten Profil)
     }
+    It 'Standardordner: APPDATA gesetzt -> darunter; APPDATA leer -> GetFolderPath (nur Pfad, nichts angelegt)' {
+        InModuleScope HU.WinUpdate {
+            $gesetzt = $env:APPDATA
+            try {
+                Get-HUWuBeforeRoot | Should -Be (Join-Path $gesetzt 'HU-MultiTenant\WinUpdates-vorher')
+                $env:APPDATA = ''
+                Get-HUWuBeforeRoot | Should -Be (Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'HU-MultiTenant\WinUpdates-vorher')
+                $env:APPDATA = '   '
+                Get-HUWuBeforeRoot | Should -Be (Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'HU-MultiTenant\WinUpdates-vorher')
+            } finally { $env:APPDATA = $gesetzt }
+        }
+    }
 }
 
 Describe 'Fix 2.6.28: Ampel gelb bei Regeln, die wegen Recht oder Technik nicht pruefbar waren' {

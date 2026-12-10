@@ -470,11 +470,19 @@ function ConvertTo-HUWuCleanValue($V, [int]$Depth = 0) {
     return $h
 }
 
+# Standardordner der Vorher-Sicherung (nur berechnen, nichts anlegen).
+# $env:APPDATA wie im uebrigen Code (GetFolderPath folgt keiner umgelenkten Umgebung, Tests schrieben sonst ins echte Profil);
+# ist die Variable leer (z. B. Lauf als SYSTEM), wie frueher ueber GetFolderPath.
+function Get-HUWuBeforeRoot {
+    $base = "$env:APPDATA"
+    if (-not $base.Trim()) { $base = [Environment]::GetFolderPath('ApplicationData') }
+    return (Join-Path $base 'HU-MultiTenant\WinUpdates-vorher')
+}
+
 # Stand vor einer Aenderung sichern (JSON). Rueckgabe: Pfad.
 # 074 B5: Zuweisungen werden mitgesichert (Eigenschaft "assignments"; beim Import werden sie verworfen).
 function Save-HUWuBefore([string]$TenantKey, [string]$Art, $Obj, [string]$Root = '', [object[]]$Assignments = $null) {
-    # $env:APPDATA wie im uebrigen Code (GetFolderPath folgt keiner umgelenkten Umgebung, Tests schrieben sonst ins echte Profil)
-    if (-not $Root) { $Root = Join-Path $env:APPDATA 'HU-MultiTenant\WinUpdates-vorher' }
+    if (-not $Root) { $Root = Get-HUWuBeforeRoot }
     if (-not (Test-Path -LiteralPath $Root)) { New-Item -ItemType Directory -Path $Root -Force | Out-Null }
     $safe = ("$TenantKey`_$Art`_$($Obj.id)" -replace '[^A-Za-z0-9_.-]', '_')
     $f = Join-Path $Root ("{0}_{1}.json" -f $safe, (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
