@@ -36,28 +36,72 @@ function Protect-HURemoteText([string]$Text, [string[]]$Secrets = @()) {
     return $t
 }
 
+# Geheimnisse fuer die Maske, Stand jetzt: Liste des Laufs plus was ein Kind-Runspace in seine Senke eingetragen hat.
+# Nur Werte ab 8 Zeichen (kuerzere wuerden harmlosen Text zerstoeren), laengere zuerst (ein Wert kann einen anderen enthalten).
+function Get-HURemoteSecretList($Secrets, $Sink = $null) {
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($src in @($Secrets, $Sink)) {
+        if ($null -eq $src) { continue }
+        $arr = if ($src -is [System.Collections.ArrayList]) { $src.ToArray() } else { @($src) }
+        foreach ($v in $arr) { $s = "$v"; if ($s.Length -ge 8 -and -not $out.Contains($s)) { $out.Add($s) } }
+    }
+    return [string[]]@($out | Sort-Object Length -Descending)
+}
+
+# Kind-Runspace: traegt die Geheimnisse des Laufs in seine Senke $__SecretSink ein - nur was der Lauf ohnehin braucht
+# (Token des Tenants, Client-Secret des Tenants ohne Zertifikat, Webhook-Adressen der Ziele dieses Laufs). Fehler beim
+# Sammeln stoppen den Lauf nie. Die Senke ist je Kind neu und leer; der Elternlauf liest sie und maskiert damit.
+function Get-HURemoteSecretPrelude {
+    return @'
+function Add-HURunSecret { param([object[]]$Values) try { foreach ($v in @($Values)) { $s = "$v"; if ($null -ne $__SecretSink -and $s.Length -ge 8 -and -not $__SecretSink.Contains($s)) { [void]$__SecretSink.Add($s) } } } catch { } }
+function Add-HURunTenantSecret {
+    param([string]$Key, [string]$Token = '')
+    Add-HURunSecret @($Token)
+    try {
+        $t = @($Settings.tenants | Where-Object { "$($_.key)" -eq $Key })[0]
+        if ($t -and "$($t.auth)" -ne 'certificate' -and (Get-Command Get-StoredCredential -ErrorAction SilentlyContinue)) {
+            $ss = Get-StoredCredential -TenantKey $Key -Settings $Settings -WarningAction SilentlyContinue -ErrorAction SilentlyContinue
+            if ($ss -is [System.Security.SecureString]) {
+                $b = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($ss)
+                try { Add-HURunSecret @([System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($b)) } finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
+            }
+        }
+    } catch { }
+}
+function Add-HURunWebhookSecret {
+    param([string[]]$Ids)
+    try {
+        $want = @($Ids | Where-Object { "$_" })
+        if (-not $want.Count -or -not (Get-Command Get-HUNotifyConfig -ErrorAction SilentlyContinue)) { return }
+        foreach ($x in @((Get-HUNotifyConfig).Targets)) { if ($x -and $want -contains "$($x.Id)") { Add-HURunSecret @("$($x.Url)") } }
+    } catch { }
+}
+'@
+}
+
 # Streams eines Runspaces seit dem letzten Mal lesen -> Zeilen
-function Read-HURemoteStreams($Ps, $Out, $Pos, $S, [string]$Prefix, [string[]]$Secrets, $Log) {
+function Read-HURemoteStreams($Ps, $Out, $Pos, $S, [string]$Prefix, $Secrets, $Log, $Sink = $null) {
+    # erst die Zahl der vorhandenen Eintraege, dann die Geheimnisse: was das Kind vor einer Ausgabe eintraegt, ist dabei
+    $info = $Ps.Streams.Information; $w = $Ps.Streams.Warning; $e = $Ps.Streams.Error
+    $nI = $info.Count; $nO = $Out.Count; $nW = $w.Count; $nE = $e.Count
+    $sec = Get-HURemoteSecretList $Secrets $Sink
     $add = {
         param($txt, $lvl)
-        $x = Protect-HURemoteText $txt $Secrets
+        $x = Protect-HURemoteText $txt $sec
         foreach ($ln in ("$x" -split "`r?`n")) {
             if (-not "$ln".Trim()) { continue }
             Add-HURemoteLineTo $S ("$Prefix$ln") $lvl
             if ($Log) { & $Log ("[$lvl] $Prefix$ln") }
         }
     }
-    $info = $Ps.Streams.Information
-    while ($Pos.Info -lt $info.Count) { $m = $info[$Pos.Info]; $Pos.Info++; $c = ''; try { $c = "$($m.MessageData.ForegroundColor)" } catch { }; & $add "$($m.MessageData)" $(switch -Regex ($c) { 'Green' { 'OK' } 'Yellow' { 'Warn' } 'Red' { 'Error' } default { 'Info' } }) }
-    while ($Pos.Out -lt $Out.Count) { $o = $Out[$Pos.Out]; $Pos.Out++; & $add (ConvertTo-HURemoteLine $o) 'Info' }
-    $w = $Ps.Streams.Warning
-    while ($Pos.Warn -lt $w.Count) { & $add "$($w[$Pos.Warn].Message)" 'Warn'; $Pos.Warn++ }
-    $e = $Ps.Streams.Error
-    while ($Pos.Err -lt $e.Count) { $Pos.Errs++; & $add "$($e[$Pos.Err].Exception.Message)" 'Error'; $Pos.Err++ }
+    while ($Pos.Info -lt $nI) { $m = $info[$Pos.Info]; $Pos.Info++; $c = ''; try { $c = "$($m.MessageData.ForegroundColor)" } catch { }; & $add "$($m.MessageData)" $(switch -Regex ($c) { 'Green' { 'OK' } 'Yellow' { 'Warn' } 'Red' { 'Error' } default { 'Info' } }) }
+    while ($Pos.Out -lt $nO) { $o = $Out[$Pos.Out]; $Pos.Out++; & $add (ConvertTo-HURemoteLine $o) 'Info' }
+    while ($Pos.Warn -lt $nW) { & $add "$($w[$Pos.Warn].Message)" 'Warn'; $Pos.Warn++ }
+    while ($Pos.Err -lt $nE) { $Pos.Errs++; & $add "$($e[$Pos.Err].Exception.Message)" 'Error'; $Pos.Err++ }
 }
 
 # Neue Zeilen einer Protokolldatei (Erweiterungen/Teams schreiben ueber Write-HULog)
-function Read-HURemoteLogTail([string]$File, $Pos, $S, [string]$Prefix, [string[]]$Secrets, $Log) {
+function Read-HURemoteLogTail([string]$File, $Pos, $S, [string]$Prefix, $Secrets, $Log, $Sink = $null) {
     if (-not (Test-Path -LiteralPath $File)) { return }
     try {
         $fs = [IO.File]::Open($File, 'Open', 'Read', 'ReadWrite')
@@ -68,12 +112,13 @@ function Read-HURemoteLogTail([string]$File, $Pos, $S, [string]$Prefix, [string[
             $txt = $sr.ReadToEnd()
             $Pos.Bytes = $fs.Length
         } finally { $fs.Dispose() }
+        $sec = Get-HURemoteSecretList $Secrets $Sink   # nach dem Lesen (wie bei den Streams)
         foreach ($ln in ($txt -split "`r?`n")) {
             if (-not "$ln".Trim()) { continue }
             $lvl = if ($ln -match '\[ERROR\]') { 'Error' } elseif ($ln -match '\[WARN\]') { 'Warn' } elseif ($ln -match '\[OK\]') { 'OK' } elseif ($ln -match '\[DEBUG\]') { continue } else { 'Info' }
             if ($lvl -eq 'Error') { $Pos.Errs++ }
             # Zeitstempel/Stufe vorne weg - am Handy steht die Uhrzeit schon
-            $z = Protect-HURemoteText ($ln -replace '^\[[^\]]*\]\s*\[[^\]]*\]\s*(\S+\s+)?\[[A-Z]+\]\s*', '') $Secrets
+            $z = Protect-HURemoteText ($ln -replace '^\[[^\]]*\]\s*\[[^\]]*\]\s*(\S+\s+)?\[[A-Z]+\]\s*', '') $sec
             Add-HURemoteLineTo $S ("$Prefix$z") $lvl
             if ($Log) { & $Log ("[$lvl] $Prefix$z") }
         }
@@ -81,14 +126,17 @@ function Read-HURemoteLogTail([string]$File, $Pos, $S, [string]$Prefix, [string[
 }
 
 # Einen Kind-Runspace ausfuehren, dabei Zeilen weitergeben, Abbruch beachten. Rueckgabe: 'ok' | 'error' | 'cancel'
-function Invoke-HURemoteChild($S, [hashtable]$Vars, [string]$Script, [string]$Prefix, [string[]]$Secrets, $Log, [string]$TailFile = '', [datetime]$Deadline = [datetime]::MaxValue) {
+# $Secrets: Liste des Laufs (ArrayList); was das Kind in seine Senke eintraegt, kommt am Ende dazu (auch fuer spaetere Tenants).
+function Invoke-HURemoteChild($S, [hashtable]$Vars, [string]$Script, [string]$Prefix, $Secrets, $Log, [string]$TailFile = '', [datetime]$Deadline = [datetime]::MaxValue) {
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
     $ps = $null; $res = 'ok'; $hung = $false
     $pos = @{ Info = 0; Out = 0; Warn = 0; Err = 0; Errs = 0; Bytes = 0L }
+    $sink = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))   # eigene, leere Senke je Kind
     try {
         $rs.Open()
         foreach ($e in $Vars.GetEnumerator()) { $rs.SessionStateProxy.SetVariable([string]$e.Key, $e.Value) }
+        $rs.SessionStateProxy.SetVariable('__SecretSink', $sink)
         $ps = [powershell]::Create(); $ps.Runspace = $rs
         [void]$ps.AddScript($Script)
         $out = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
@@ -96,8 +144,8 @@ function Invoke-HURemoteChild($S, [hashtable]$Vars, [string]$Script, [string]$Pr
         $h = $ps.BeginInvoke($inp, $out)
         while (-not $h.IsCompleted) {
             [void]$h.AsyncWaitHandle.WaitOne(250)
-            Read-HURemoteStreams $ps $out $pos $S $Prefix $Secrets $Log
-            if ($TailFile) { Read-HURemoteLogTail $TailFile $pos $S $Prefix $Secrets $Log }
+            Read-HURemoteStreams $ps $out $pos $S $Prefix $Secrets $Log $sink
+            if ($TailFile) { Read-HURemoteLogTail $TailFile $pos $S $Prefix $Secrets $Log $sink }
             if ($S.CancelReq -or (Get-Date) -gt $Deadline) {
                 $res = 'cancel'
                 # Abbruch-Marke zuerst setzen (Teams: nichts mehr senden), dem Lauf kurz Zeit geben, selbst zu enden
@@ -123,15 +171,17 @@ function Invoke-HURemoteChild($S, [hashtable]$Vars, [string]$Script, [string]$Pr
         }
         if (-not $hung) {
             # Meldung ohne die technische Huelle ("Ausnahme beim Aufrufen von EndInvoke ...") - der eigentliche Grund steckt innen
-            try { [void]$ps.EndInvoke($h) } catch { if ($res -ne 'cancel') { $pos.Errs++; $ex = $_.Exception; while ($ex.InnerException -and $ex -is [System.Management.Automation.MethodInvocationException]) { $ex = $ex.InnerException }; Add-HURemoteLineTo $S ("$Prefix" + (Protect-HURemoteText "$($ex.Message)" $Secrets)) 'Error' } }
-            Read-HURemoteStreams $ps $out $pos $S $Prefix $Secrets $Log
-            if ($TailFile) { Read-HURemoteLogTail $TailFile $pos $S $Prefix $Secrets $Log }
+            try { [void]$ps.EndInvoke($h) } catch { if ($res -ne 'cancel') { $pos.Errs++; $ex = $_.Exception; while ($ex.InnerException -and $ex -is [System.Management.Automation.MethodInvocationException]) { $ex = $ex.InnerException }; Add-HURemoteLineTo $S ("$Prefix" + (Protect-HURemoteText "$($ex.Message)" (Get-HURemoteSecretList $Secrets $sink))) 'Error' } }
+            Read-HURemoteStreams $ps $out $pos $S $Prefix $Secrets $Log $sink
+            if ($TailFile) { Read-HURemoteLogTail $TailFile $pos $S $Prefix $Secrets $Log $sink }
         }
         if ($res -ne 'cancel' -and $pos.Errs) { $res = 'error' }
     } catch {
-        $res = 'error'; Add-HURemoteLineTo $S ("$Prefix" + (Protect-HURemoteText "$($_.Exception.Message)" $Secrets)) 'Error'
+        $res = 'error'; Add-HURemoteLineTo $S ("$Prefix" + (Protect-HURemoteText "$($_.Exception.Message)" (Get-HURemoteSecretList $Secrets $sink))) 'Error'
     } finally {
         if (-not $hung) { if ($ps) { $ps.Dispose() }; $rs.Dispose() }
+        # Eintraege des Kindes in die Liste des Laufs uebernehmen (Fehlermeldungen danach, weitere Tenants)
+        try { if ($Secrets -is [System.Collections.ArrayList]) { foreach ($v in $sink.ToArray()) { if (-not $Secrets.Contains($v)) { [void]$Secrets.Add($v) } } } } catch { }
     }
     return $res
 }
@@ -159,7 +209,9 @@ function Invoke-HURemoteRun($S, $Req, $Settings, [string]$AppRoot, [int]$LimitMi
     try { if (-not (Test-Path -LiteralPath $logDir)) { [void](New-Item -ItemType Directory -Path $logDir -Force) } } catch { }
     $logFile = Join-Path $logDir ((Get-Date).ToString('yyyy-MM-dd') + '.log')
     $log = { param($l) try { [IO.File]::AppendAllText($logFile, ("{0}  {1}`r`n" -f (Get-Date).ToString('HH:mm:ss'), $l), (New-Object Text.UTF8Encoding $false)) } catch { } }.GetNewClosure()
-    $secrets = @()
+    # Geheimnisse des Laufs fuer die Maske (Handy und Logs\Remote): die Kind-Runspaces tragen ein, was sie ohnehin im
+    # Speicher haben; nach dem Lauf geleert
+    $secrets = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
     $S.CancelReq = $null
     Set-HURemoteAwake $true
     $ok = 0; $bad = 0; $cancel = $false
@@ -190,7 +242,7 @@ function Invoke-HURemoteRun($S, $Req, $Settings, [string]$AppRoot, [int]$LimitMi
                     $nm = $names["$tk"]
                     Add-HURemoteLineTo $S "--- $nm ---" 'Head'
                     $vars = @{ AppRoot = $AppRoot; Settings = ($Settings | ConvertTo-Json -Depth 20 | ConvertFrom-Json); __Code = $code; __Tk = "$tk"; __Vals = $Req.Values; __Route = $it.Route; __Name = "$($it.Name)"; __Tenants = [string[]]$tenants }
-                    $r = Invoke-HURemoteChild $S $vars {
+                    $r = Invoke-HURemoteChild $S $vars ((Get-HURemoteSecretPrelude) + "`n" + {
                         foreach ($m in 'HU.Auth', 'HU.Graph', 'HU.Notify') { Import-Module (Join-Path $AppRoot "Core\$m.psm1") -Force -DisableNameChecking -ErrorAction Stop }
                         . (Join-Path $AppRoot 'Core\HU.QSParams.ps1')
                         . (Join-Path $AppRoot 'Core\HU.QSRuntime.ps1')
@@ -198,10 +250,12 @@ function Invoke-HURemoteRun($S, $Req, $Settings, [string]$AppRoot, [int]$LimitMi
                         if ($__Route) { Grant-HUSendApproval -Reason "Handy: $__Name"; Set-HUNotifyRoute -Name $__Route.Name -TargetIds @($__Route.TargetIds) }
                         $global:TenantKey = $__Tk; $global:Schule = $__Tk; $global:Tenants = $__Tenants
                         $global:Token = Get-HUToken -Tenant $__Tk
+                        Add-HURunTenantSecret $__Tk $global:Token
+                        if ($__Route) { Add-HURunWebhookSecret @($__Route.TargetIds) }
                         foreach ($k in @($__Vals.Keys)) { Set-Variable -Name $k -Value $__Vals[$k] -Scope Global }
                         $sb = [scriptblock]::Create($__Code)
                         do { & $sb } while ($false)
-                    }.ToString() "" $secrets $log '' $deadline
+                    }.ToString()) "" $secrets $log '' $deadline
                     $j.Done = @($j.Done) + @("$($nm): $r")
                     if ($r -eq 'ok') { $ok++ } elseif ($r -eq 'cancel') { $cancel = $true; break } else { $bad++ }
                 }
@@ -215,7 +269,7 @@ function Invoke-HURemoteRun($S, $Req, $Settings, [string]$AppRoot, [int]$LimitMi
                     # Probelauf nur, wenn die Erweiterung ihn kann und er am Handy angehakt ist; 'nur lesend' laeuft normal
                     $dry = [bool]($Req.Values -and $Req.Values.ContainsKey('Probelauf') -and $Req.Values['Probelauf'] -eq $true)
                     $vars = @{ AppRoot = $AppRoot; Settings = $Settings; __Tk = "$tk"; __Path = "$($it.Path)"; __Hash = "$($it.Hash)"; __Vals = $Req.Values; __Dry = $dry; __Tail = $tail }
-                    $r = Invoke-HURemoteChild $S $vars {
+                    $r = Invoke-HURemoteChild $S $vars ((Get-HURemoteSecretPrelude) + "`n" + {
                         foreach ($m in 'HU.Logging', 'HU.Auth', 'HU.Tenant', 'HU.Graph', 'HU.Extensions', 'HU.Excel', 'HU.Notify') { $p = Join-Path $AppRoot "Core\$m.psm1"; if (Test-Path $p) { Import-Module $p -Force -DisableNameChecking -ErrorAction Stop } }
                         Initialize-Logging -LogFilePath $__Tail -MinLevel 'INFO'
                         $ext = @(Get-AllExtensions -SearchPaths @(Join-Path $AppRoot 'Extensions') -ForceRescan | Where-Object { $_.Path -eq $__Path })[0]
@@ -224,13 +278,14 @@ function Invoke-HURemoteRun($S, $Req, $Settings, [string]$AppRoot, [int]$LimitMi
                         try { $h = ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($__Path))) -replace '-', '').ToLowerInvariant() } finally { $sha.Dispose() }
                         if ($h -ne $__Hash) { throw 'Erweiterung wurde seit der Freigabe geaendert - am PC neu freigeben' }
                         $tok = Get-GraphToken -TenantKey $__Tk -Settings $Settings
+                        Add-HURunTenantSecret $__Tk $tok
                         $cp = @{}; foreach ($k in @($__Vals.Keys)) { if ($k -ne 'Probelauf') { $cp[$k] = $__Vals[$k] } }
                         $p = @{ Extension = $ext; TenantKey = $__Tk; Token = $tok; CustomParameters = $cp }
                         if ($__Dry) { $p.WhatIf = $true }
                         $res = Invoke-ExtensionScript @p
                         if ($res -and $res.PSObject.Properties['Success'] -and -not $res.Success) { throw "$($res.ErrorMessage)" }
                         foreach ($o in @($res.Output)) { if ($o -is [string] -and $o -match '\.(xlsx|html|csv)$') { Write-Host "Report am PC: $(Split-Path $o -Leaf)" -ForegroundColor Green } }
-                    }.ToString() "" $secrets $log $tail $deadline
+                    }.ToString()) "" $secrets $log $tail $deadline
                     Remove-Item -LiteralPath $tail -Force -ErrorAction SilentlyContinue
                     $j.Done = @($j.Done) + @("$($nm): $r")
                     if ($r -eq 'ok') { $ok++ } elseif ($r -eq 'cancel') { $cancel = $true; break } else { $bad++ }
@@ -245,13 +300,16 @@ function Invoke-HURemoteRun($S, $Req, $Settings, [string]$AppRoot, [int]$LimitMi
                 # eigene Abbruch-Marke je Lauf (G28): wird beim Abbruch gesetzt und nie zurueckgesetzt - auch ein
                 # haengender Lauf sendet danach keine Karte mehr
                 $vars = @{ AppRoot = $AppRoot; Settings = $Settings; __Job = $job; __Ids = $ids; __Tail = $tail; __Cancel = [hashtable]::Synchronized(@{ CancelReq = $false }) }
-                $r = Invoke-HURemoteChild $S $vars {
+                $r = Invoke-HURemoteChild $S $vars ((Get-HURemoteSecretPrelude) + "`n" + {
                     foreach ($m in 'HU.Logging', 'HU.Auth', 'HU.Tenant', 'HU.Graph', 'HU.Intune', 'HU.SecCatalog', 'HU.Notify', 'HU.TeamsJobs') { $p = Join-Path $AppRoot "Core\$m.psm1"; if (Test-Path $p) { Import-Module $p -Force -DisableNameChecking -ErrorAction Stop } }
                     Initialize-Logging -LogFilePath $__Tail -MinLevel 'INFO'
                     Grant-HUSendApproval -Reason 'Handy: Meldung'   # Bestaetigung am Handy ist die Freigabe
+                    # Maske: Client-Secrets der Tenants und Webhook-Adressen der Ziele dieser Meldung (Token sind JWT, die maskiert ohnehin)
+                    foreach ($k in @($__Job.Tenants)) { Add-HURunTenantSecret "$k" }
+                    Add-HURunWebhookSecret @(if (@($__Ids).Count) { $__Ids } else { @($__Job.Targets) })
                     $res = Invoke-HUTeamsJob -Job $__Job -Settings $Settings -AppRoot $AppRoot -TargetIds $__Ids -Cancel $__Cancel
                     if ($res.Success) { Write-Host "$($res.Message)" -ForegroundColor Green } else { Write-Host "$($res.Message)" -ForegroundColor Red; Write-Error "$($res.Message)" -ErrorAction Continue }
-                }.ToString() "" $secrets $log $tail $deadline
+                }.ToString()) "" $secrets $log $tail $deadline
                 Remove-Item -LiteralPath $tail -Force -ErrorAction SilentlyContinue
                 if ($r -eq 'ok') { $ok++ } elseif ($r -eq 'cancel') { $cancel = $true } else { $bad++ }
             }
@@ -261,9 +319,10 @@ function Invoke-HURemoteRun($S, $Req, $Settings, [string]$AppRoot, [int]$LimitMi
                 Add-HURemoteLineTo $S "--- $($names[$tk]) ---" 'Head'
                 $tail = Join-Path ([IO.Path]::GetTempPath()) ("hu-remote-{0}.log" -f [guid]::NewGuid().ToString('N').Substring(0, 8))
                 $vars = @{ AppRoot = $AppRoot; Settings = $Settings; __Tk = $tk; __X = $Req.Intune; __Tail = $tail }
-                $r = Invoke-HURemoteChild $S $vars {
+                $r = Invoke-HURemoteChild $S $vars ((Get-HURemoteSecretPrelude) + "`n" + {
                     foreach ($m in 'HU.Logging', 'HU.Auth', 'HU.Tenant', 'HU.Graph', 'HU.Intune') { $p = Join-Path $AppRoot "Core\$m.psm1"; if (Test-Path $p) { Import-Module $p -Force -DisableNameChecking -ErrorAction Stop } }
                     Initialize-Logging -LogFilePath $__Tail -MinLevel 'INFO'
+                    Add-HURunTenantSecret $__Tk
                     $x = $__X
                     $lbl = switch ("$($x.Kind)") { 'allDevices' { 'Alle Geraete' } 'allUsers' { 'Alle Benutzer' } 'exclude' { "Ausschluss '$($x.GroupName)'" } default { "Gruppe '$($x.GroupName)'" } }
                     $tg = @{ Kind = "$($x.Kind)"; Intent = "$($x.Intent)"; GroupId = "$($x.GroupId)"; Label = $lbl }
@@ -288,7 +347,7 @@ function Invoke-HURemoteRun($S, $Req, $Settings, [string]$AppRoot, [int]$LimitMi
                             Write-Host "$n Zuweisung(en) aufgehoben" -ForegroundColor Green
                         }
                     }
-                }.ToString() "" $secrets $log $tail $deadline
+                }.ToString()) "" $secrets $log $tail $deadline
                 Remove-Item -LiteralPath $tail -Force -ErrorAction SilentlyContinue
                 $j.Done = @($j.Done) + @("$($names[$tk]): $r")
                 if ($r -eq 'ok') { $ok++ } elseif ($r -eq 'cancel') { $cancel = $true } else { $bad++ }
@@ -308,6 +367,7 @@ function Invoke-HURemoteRun($S, $Req, $Settings, [string]$AppRoot, [int]$LimitMi
         $j.Ended = Get-Date
         Add-HURemoteLineTo $S "=== Ende: $($j.Result) ===" $(switch ($j.Level) { 'OK' { 'OK' } 'Warning' { 'Warn' } default { 'Error' } })
         & $log "=== Ende: $($j.Result)"
+        try { $secrets.Clear() } catch { }
         $S.CancelReq = $null
     }
 }

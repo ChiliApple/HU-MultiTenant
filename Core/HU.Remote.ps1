@@ -35,8 +35,10 @@ $script:HURemotePinMax      = 12
 $script:HURemotePinFails    = 3     # danach ist das Handy gesperrt, entsperren nur am PC (Review 031 B4)
 $script:HURemotePinRounds   = 200000
 $script:HURemotePrivateNets = @(@('10.0.0.0', '255.0.0.0'), @('172.16.0.0', '255.240.0.0'), @('192.168.0.0', '255.255.0.0'))
-# Parameternamen, die nie gesetzt werden duerfen (Review 031 B5)
-$script:HURemoteBlockedParams = '^(?i)(TenantKey|Schule|Token|Tenants|Settings|AppRoot|Host|Input|Args|Error|_|this|true|false|null|PSItem|Matches|LastExitCode|PSDefaultParameterValues|ExecutionContext|PWD|HOME|PID|ShellId|StackTrace|PS.*|.*Preference|__.*)$'
+# Parameternamen, die nie gesetzt werden duerfen (Review 031 B5): gemeinsame Liste in HU.QSParams.ps1
+# (Test-HUQSParamNameBlocked), gleich fuer Quick Script am PC. Fehlt die Datei (z. B. bei der Einrichtung mit
+# Adminrechten, dort werden nur gepruefte Dateien kopiert), lehnt Test-HURemoteParams jeden Parameter ab.
+if ($PSScriptRoot -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'HU.QSParams.ps1'))) { . (Join-Path $PSScriptRoot 'HU.QSParams.ps1') }
 
 # ============================================================================
 # QR-CODE (ISO/IEC 18004): Byte-Modus, Fehlerkorrektur M, Version 1-10
@@ -773,7 +775,8 @@ function Test-HURemoteParams($Defs, $Values) {
     foreach ($d in @($Defs)) {
         if (-not $d) { continue }
         $n = "$($d.Name)"
-        if ($n -match $script:HURemoteBlockedParams) { return @{ Ok = $false; Error = "Parameter '$n' ist nicht erlaubt (geschuetzter Name)" } }
+        if (-not (Get-Command Test-HUQSParamNameBlocked -CommandType Function -ErrorAction SilentlyContinue)) { return @{ Ok = $false; Error = 'Parameterpruefung nicht geladen (HU.QSParams.ps1 fehlt)' } }
+        if (Test-HUQSParamNameBlocked $n) { return @{ Ok = $false; Error = "Parameter '$n' ist nicht erlaubt (geschuetzter Name)" } }
         $raw = if ($given.ContainsKey($n.ToLowerInvariant())) { $given[$n.ToLowerInvariant()] } else { $d.Default }
         switch ("$($d.Type)") {
             'bool' {
@@ -1082,6 +1085,12 @@ function Get-HURemoteResponse($S, $Req) {
 
     switch ($path) {
         '/api/state' {
+            # Gesperrtes Handy: nur der Sperrzustand (die Seite zeigt den Hinweis ueber locked), keine Zeilen, kein Lauf,
+            # kein seq (sonst setzt die Seite ihre Position zurueck und zeigt nach dem Entsperren Zeilen doppelt)
+            if ($dev.Locked) {
+                return (New-HURemoteJson 200 ([ordered]@{ ok = $true; pc = "$($S.Pc)"; version = "$($S.Version)"; device = "$($dev.Name)"; locked = $true
+                            pin = [bool]$S.Pin; busy = ''; catVer = [int]$S.CatVer; lost = 0; lines = @(); job = @{} }))
+            }
             $since = 0; try { $since = [int]"$($Req.Query['since'])" } catch { $since = 0 }
             $lines = @()
             $first = 0
@@ -1095,6 +1104,7 @@ function Get-HURemoteResponse($S, $Req) {
                     pin = [bool]$S.Pin; busy = "$($S.Busy)"; catVer = [int]$S.CatVer; seq = [int]$S.LineSeq; lost = $lost; lines = $lines; job = (Get-HURemoteJobJson $S $now) }))
         }
         '/api/catalog' {
+            if ($dev.Locked) { return (New-HURemoteJson 403 @{ ok = $false; error = 'Dieses Handy ist gesperrt (zu viele falsche PINs) - am PC entsperren' }) }
             return (New-HURemoteJson 200 ('{"ok":true,"ver":' + [int]$S.CatVer + ',' + "$($S.CatalogJson)".TrimStart('{')))
         }
         '/api/prepare' {
@@ -1193,6 +1203,7 @@ function Get-HURemoteResponse($S, $Req) {
             # Apps/Wartung lesen: Liste, Details (Zuweisungen + Stand), Geraete, Gruppen. Antwort sofort aus dem
             # Zwischenspeicher oder "pending" - der PC liest im Hintergrund, das Handy fragt erneut.
             if ($method -ne 'POST') { return (New-HURemoteJson 405 @{ ok = $false; error = 'Methode nicht erlaubt' }) }
+            if ($dev.Locked) { return (New-HURemoteJson 403 @{ ok = $false; error = 'Dieses Handy ist gesperrt (zu viele falsche PINs) - am PC entsperren' }) }
             if (-not $S.Intune) { return (New-HURemoteJson 403 @{ ok = $false; error = 'Apps und Wartung sind fuers Handy ausgeschaltet (am PC: Remote FB > Einstellungen)' }) }
             $op = "$($body.op)"; $area = "$($body.area)"; $tk = "$($body.tenant)"; $oid = "$($body.id)"
             if ($op -notin 'list', 'detail', 'devices', 'groups') { return (New-HURemoteJson 400 @{ ok = $false; error = 'Unbekannte Abfrage' }) }
@@ -1225,6 +1236,7 @@ function Get-HURemoteResponse($S, $Req) {
             # Sicherheitskatalog lesen: alle Tenants, nur Status, Zahlen und Kurztext je Regel (keine Konten-/Objektlisten).
             # Antwort aus dem Zwischenspeicher (15 Minuten) oder "pending" - der PC prueft im Hintergrund, das Handy fragt erneut.
             if ($method -ne 'POST') { return (New-HURemoteJson 405 @{ ok = $false; error = 'Methode nicht erlaubt' }) }
+            if ($dev.Locked) { return (New-HURemoteJson 403 @{ ok = $false; error = 'Dieses Handy ist gesperrt (zu viele falsche PINs) - am PC entsperren' }) }
             if (-not $S.Sec) { return (New-HURemoteJson 403 @{ ok = $false; error = 'Sicherheit ist fuers Handy ausgeschaltet (am PC: Remote FB > Einstellungen)' }) }
             # Auswahl der Tenants vom Handy (nur bekannte Schluessel); leer = alle. Je Auswahl ein eigener Zwischenspeicher.
             $known = @(@($S.Tenants) | ForEach-Object { "$($_.key)" } | Where-Object { $_ })
@@ -1338,6 +1350,7 @@ function Get-HURemoteResponse($S, $Req) {
         }
         '/api/cancel' {
             if ($method -ne 'POST') { return (New-HURemoteJson 405 @{ ok = $false; error = 'Methode nicht erlaubt' }) }
+            if ($dev.Locked) { return (New-HURemoteJson 403 @{ ok = $false; error = 'Dieses Handy ist gesperrt (zu viele falsche PINs) - am PC entsperren' }) }
             if (-not ($body -and $body.confirm -eq $true)) { return (New-HURemoteJson 400 @{ ok = $false; error = 'Bestaetigung fehlt' }) }
             if (-not $S.Job.Running) { return (New-HURemoteJson 409 @{ ok = $false; error = 'Es laeuft nichts' }) }
             $S.CancelReq = @{ By = "$($dev.Name)"; At = $now }
@@ -1345,7 +1358,10 @@ function Get-HURemoteResponse($S, $Req) {
         }
         '/api/push' {
             # Push-Meldungen ohne Inhalt: GET = oeffentlicher Schluessel + Zustand, POST = Abo des Browsers eintragen
+            # Gesperrtes Handy: GET bleibt (kein Inhalt, die Seite braucht es zum Ausschalten ueber /api/push/off),
+            # neu eintragen nicht. Den Inhalt einer Meldung holt der Service Worker ueber /api/state - dort gesperrt.
             if ($method -eq 'GET') { return (New-HURemoteJson 200 @{ ok = $true; key = "$($S.PushKey)"; on = [bool]"$($dev.PushEndpoint)" }) }
+            if ($dev.Locked) { return (New-HURemoteJson 403 @{ ok = $false; error = 'Dieses Handy ist gesperrt (zu viele falsche PINs) - am PC entsperren' }) }
             if (-not "$($S.PushKey)") { return (New-HURemoteJson 409 @{ ok = $false; error = 'Push-Meldungen sind an diesem PC nicht verfuegbar' }) }
             $ep = "$($body.endpoint)"
             if (-not (Test-HURemotePushEndpoint $ep)) { return (New-HURemoteJson 400 @{ ok = $false; error = 'Push-Dienst nicht erlaubt' } 'Push-Abo abgelehnt (Adresse)') }

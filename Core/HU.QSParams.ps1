@@ -48,6 +48,23 @@ function Get-HUQSParams([string]$Code) {
     return $list
 }
 
+# Geschuetzte Parameternamen (gemeinsame Liste fuer Quick Script am PC und Fernbedienung, Review 031 B5):
+# Laufvariablen ($TenantKey, $Token, $Settings ...), interne Namen (__...) und Namen, die PowerShell selbst belegt.
+# Liste bewusst hier als Text in der Funktion (keine $script:-Variable) - so gilt sie in jedem Bereich, der die Datei laedt.
+function Test-HUQSParamNameBlocked([string]$Name) {
+    return ("$Name" -match '^(?i)(TenantKey|Schule|Token|Tenants|Settings|AppRoot|Host|Input|Args|Error|_|this|true|false|null|PSItem|Matches|LastExitCode|PSDefaultParameterValues|ExecutionContext|PWD|HOME|PID|ShellId|StackTrace|PS.*|.*Preference|__.*)$')
+}
+
+# Erster geschuetzter Name in einer Parameterliste (@param-Kopf oder Namen) -> Meldung, sonst ''
+function Get-HUQSParamNameError([object[]]$Params) {
+    foreach ($p in @($Params)) {
+        if ($null -eq $p) { continue }
+        $n = if ($p -is [string]) { $p } else { "$($p.Name)" }
+        if (Test-HUQSParamNameBlocked $n) { return "Parameter '$n' ist nicht erlaubt (geschuetzter Name)" }
+    }
+    return ''
+}
+
 # Text aus dem Eingabefeld in den Typ des Parameters umwandeln
 function ConvertTo-HUQSParamValue($Param, $Value) {
     switch ($Param.Type) {
