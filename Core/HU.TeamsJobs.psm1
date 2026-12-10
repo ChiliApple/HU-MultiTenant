@@ -446,7 +446,11 @@ function Invoke-HUTeamsScript {
                 if ($__Cancel) { Set-HUNotifyCancel $__Cancel }      # nach Abbruch sendet Send-HUNotify nichts mehr
                 $global:Tenants = [string[]]$__Tenants             # einmal-Modus: Schleife ueber die gewaehlten Tenants
                 $tokOk = $true
-                if ($__Tk) {
+                # Geschuetzte Parameternamen wie Quick Script und Fernbedienung (HU.QSParams.ps1): Skript startet nicht.
+                # Fehlt die Pruefung (Datei nicht geladen), wird ebenfalls abgelehnt - nichts gelockert.
+                $pErr = if (-not (Get-Command Test-HUQSParamNameBlocked -CommandType Function -ErrorAction SilentlyContinue)) { 'Parameterpruefung nicht geladen (HU.QSParams.ps1 fehlt)' } else { Get-HUQSParamNameError @(Get-HUQSParams $__Code) }
+                if ($pErr) { $global:__HUErr.Add("[$who] $pErr - Skript nicht gestartet"); $tokOk = $false }
+                if ($tokOk -and $__Tk) {
                     $global:TenantKey = $__Tk; $global:Schule = $__Tk
                     try { $global:Token = Get-HUToken -Tenant $__Tk } catch { $global:__HUErr.Add("[$who] Kein Token: $($_.Exception.Message)"); $tokOk = $false }
                 }
