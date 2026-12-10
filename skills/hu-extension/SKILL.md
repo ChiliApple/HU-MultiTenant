@@ -91,7 +91,7 @@ Die Funktionen aus `HU.Graph` (gleiche wie im Snippet-Skill):
 
 1. **Kein Fehler als Ausnahme:** `Invoke-GraphRequest`/`...WithRetry` liefern bei HTTP-Fehlern ein Objekt mit `IsError`, `StatusCode`, `ErrorMessage`. Ergebnis ändernder Aufrufe immer prüfen (Vorlage 2) und bei Fehlern am Ende mit `throw` melden.
 2. **`...All` nur für Listen.** Für Einzelobjekte (`/users/<id>`, `/organization/<id>`) liefert es nichts: `Invoke-GraphRequest`.
-3. **`...All` bricht still ab:** fällt eine Folgeseite aus, kommen die bisherigen Einträge plus eine Warnung. Immer `-WarningVariable wv -WarningAction SilentlyContinue` anhängen und bei `$wv` mit `throw` abbrechen. Vor ändernden Aufrufen Pflicht.
+3. **`...All` bricht still ab:** fällt eine Folgeseite aus, kommen die bisherigen Einträge plus eine Warnung. Immer `-WarningVariable wv -WarningAction SilentlyContinue` anhängen und bei `$wv` mit `throw` abbrechen. Vor ändernden Aufrufen Pflicht. Zusätzlich erzeugt ein unvollständiger Abruf einen Fehler: mit `-ErrorAction Stop` bricht der Aufruf ab, die Auswertung über `-WarningVariable` funktioniert weiter.
 4. Immer `-TenantKey $TenantKey` mitgeben (Token-Erneuerung, Protokoll).
 5. Methoden nur `GET`, `POST`, `PATCH`, `DELETE` (kein `PUT`); `-Body` nur bei `POST`/`PATCH`, als Hashtable (nicht JSON-Text, nicht `ConvertTo-Json`).
 6. Keine eigenen Header (`ConsistencyLevel`, `$count`, `$search` gehen nicht): clientseitig filtern.

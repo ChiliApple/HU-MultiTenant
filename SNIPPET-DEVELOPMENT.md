@@ -33,7 +33,7 @@ Geprüfte Vorlagen und Prüfprogramm (auch zum Weitergeben an ein Assistenzprogr
 - Tokens, die an diese Funktionen übergeben werden, erneuert das Programm bei langen Läufen automatisch
 - **nicht** `-Uri`/`-Headers` an `Invoke-GraphRequest` übergeben – das sind Parameter von `Invoke-RestMethod`; kein `Invoke-RestMethod` gegen Graph
 - **Fehlerobjekt:** `Invoke-GraphRequest`/`Invoke-GraphRequestWithRetry` werfen bei HTTP-Fehlern standardmaessig nicht; mit `-ThrowOnError` kommt stattdessen eine Exception (fuer `try/catch`). Das Ergebnis jedes **ändernden** Aufrufs auf `IsError` prüfen (siehe Vorlage „ändern“)
-- **`Invoke-GraphRequestAll` nur für Listen.** Für ein Einzelobjekt (`/users/<id>`) liefert es nichts – dort `Invoke-GraphRequest`. Fällt eine Folgeseite aus, kommen die bisherigen Einträge plus eine **Warnung** (keine Ausnahme): mit `-WarningVariable wv -WarningAction SilentlyContinue` abfangen und bei `$wv` abbrechen – vor ändernden Aufrufen Pflicht
+- **`Invoke-GraphRequestAll` nur für Listen.** Für ein Einzelobjekt (`/users/<id>`) liefert es nichts – dort `Invoke-GraphRequest`. Fällt eine Folgeseite aus, kommen die bisherigen Einträge plus eine **Warnung** (keine Ausnahme): mit `-WarningVariable wv -WarningAction SilentlyContinue` abfangen und bei `$wv` abbrechen – vor ändernden Aufrufen Pflicht. Zusätzlich erzeugt ein unvollständiger Abruf einen Fehler: mit `-ErrorAction Stop` bricht der Aufruf ab, die Auswertung über `-WarningVariable` funktioniert weiter
 - **nicht vorhanden** im Snippet-Lauf: `Write-HULog*`, `Get-Settings`/`Get-TenantByKey`/`Get-AllTenants`, die Excel-Funktionen – dafür `Write-Host`/`Write-Warning`, `$Settings`/`$TenantKey`, Ergebnisobjekte bzw. eine Extension
 
 ## 3. Regeln
