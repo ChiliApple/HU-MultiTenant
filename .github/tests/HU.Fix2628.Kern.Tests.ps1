@@ -158,8 +158,10 @@ Describe 'Paging: unvollstaendiger Abruf gilt nie als vollstaendig' {
         $script:Pages['/x'] = New-TestPage @(1, 2) 'https://graph.microsoft.com/v1.0/x?p=2'
         $script:Pages['https://graph.microsoft.com/v1.0/x?p=2'] = New-TestFail 503
         $script:Pages['/deviceManagement/managedDevices?$top=999'] = New-TestFail 403
-        $erg = & {
-            $ErrorActionPreference = 'Stop'
+        # global setzen: eine Modulfunktion sieht nur ihren Modulbereich und den globalen Bereich, keine lokale Variable des Tests
+        $vorher = $global:ErrorActionPreference
+        $global:ErrorActionPreference = 'Stop'
+        try { $erg = & {
             $ev = $null; $wv = $null; $warf = $false; $r = @()
             try { $r = @(Invoke-GraphRequestAll -Token 't' -Endpoint '/x' -ErrorVariable ev -WarningVariable wv -WarningAction SilentlyContinue 2>$null) } catch { $warf = $true }
             $warfStop = $false
@@ -167,7 +169,7 @@ Describe 'Paging: unvollstaendiger Abruf gilt nie als vollstaendig' {
             $evGeraet = $null; $warfGeraet = $false
             try { $null = Get-ManagedDevices -Token 't' -ErrorVariable evGeraet -WarningAction SilentlyContinue 2>$null } catch { $warfGeraet = $true }
             [pscustomobject]@{ Warf = $warf; Anzahl = $r.Count; Fehler = @($ev).Count; Warnungen = @($wv).Count; WarfStop = $warfStop; WarfGeraet = $warfGeraet; FehlerGeraet = @($evGeraet).Count }
-        }
+        } } finally { $global:ErrorActionPreference = $vorher }
         $erg.Warf | Should -BeFalse
         $erg.Anzahl | Should -Be 2
         $erg.Fehler | Should -Be 1
@@ -175,6 +177,23 @@ Describe 'Paging: unvollstaendiger Abruf gilt nie als vollstaendig' {
         $erg.WarfStop | Should -BeTrue
         $erg.WarfGeraet | Should -BeFalse
         $erg.FehlerGeraet | Should -BeGreaterOrEqual 1
+    }
+    It 'Quick-Script-Stellvertreter: -ErrorAction Stop wirft, ohne Angabe kommt die Teilliste' {
+        $script:Pages['/x'] = New-TestPage @(1, 2) 'https://graph.microsoft.com/v1.0/x?p=2'
+        $script:Pages['https://graph.microsoft.com/v1.0/x?p=2'] = New-TestFail 503
+        $qs = Join-Path $script:AppRoot 'Core\HU.QSRuntime.ps1'
+        $erg = & {
+            . $qs
+            $warfStop = $false
+            try { $null = Invoke-GraphRequestAll -Token 't' -Endpoint '/x' -ErrorAction Stop -WarningAction SilentlyContinue } catch { $warfStop = $true }
+            $ev = $null
+            $r = @(Invoke-GraphRequestAll -Token 't' -Endpoint '/x' -ErrorVariable ev -WarningAction SilentlyContinue 2>$null)
+            [pscustomobject]@{ WarfStop = $warfStop; Anzahl = $r.Count; Fehler = @($ev).Count; Quelle = "$((Get-Command Invoke-GraphRequestAll).CommandType)|$((Get-Command Invoke-GraphRequestAll).ModuleName)" }
+        }
+        $erg.Quelle | Should -Be 'Function|'
+        $erg.WarfStop | Should -BeTrue
+        $erg.Anzahl | Should -Be 2
+        $erg.Fehler | Should -BeGreaterOrEqual 1
     }
     It 'Hilfsfunktionen reichen ein ausdrueckliches -ErrorAction Stop weiter' {
         Mock -ModuleName HU.Graph Invoke-GraphRequestWithRetry { New-TestFail 403 }
