@@ -10,7 +10,7 @@
     - Import: Groesse, Anzahl, entpackte Groesse (beim Lesen gezaehlt), Kompressionsrate, JSON-Tiefe (eigene Pruefung - PS 5.1
       kennt -Depth beim Lesen nicht), doppelte JSON-Schluessel, Pfade (.., absolut, Laufwerk, :, reservierte Namen, Punkt/Leerzeichen
       am Ende, Doppelte nach Gross/klein und Unicode), verschluesselte Eintraege, Pruefsummen, Format und Mindestversion.
-    - Importierte Pakete sind "ungeprueft"; Anwenden erst nach Bestaetigung in der Pruefansicht (Udo 27.10.).
+    - Importierte Pakete sind "ungeprueft"; Anwenden erst nach Bestaetigung in der Pruefansicht (Betreiber 27.10.).
     Schreibt nie in einen Tenant.
 .NOTES
     Zielmaschine: der PC, auf dem HU-MultiTenant laeuft. Braucht HU.Intune (Backup-JSON), HU.Transfer (Geheimnisse, fremde

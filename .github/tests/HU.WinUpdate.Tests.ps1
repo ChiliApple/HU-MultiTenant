@@ -364,7 +364,7 @@ Describe 'Windows-Updates: Paket A (2.6.8)' {
         Get-HUWuActiveHoursHint '04:00' '23:00' | Should -BeLike '*19 Stunden*'
         Get-HUWuActiveHoursHint 'x' '15:00' | Should -BeNullOrEmpty
     }
-    It 'Gemini 075 B2: Import bereinigt verschachtelte Objekte und behaelt deren @odata.type' {
+    It 'Pruefung 075 B2: Import bereinigt verschachtelte Objekte und behaelt deren @odata.type' {
         $f = Join-Path ([IO.Path]::GetTempPath()) "wu-g2-$([guid]::NewGuid()).json"
         try {
             $body = @{ qualityUpdatesDeferralPeriodInDays = 3
@@ -386,7 +386,7 @@ Describe 'Windows-Updates: Paket A (2.6.8)' {
             $r[0].Body.qualityUpdatesDeferralPeriodInDays | Should -Be 3
         } finally { Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue }
     }
-    It 'Gemini 075 B2: Listen einfacher Werte bleiben Listen' {
+    It 'Pruefung 075 B2: Listen einfacher Werte bleiben Listen' {
         $v = ConvertTo-HUWuCleanValue ([pscustomobject]@{ ids = @('a', 'b'); leer = @(); zahl = 5; aus = $false })
         @($v.ids) -join ',' | Should -Be 'a,b'
         @($v.leer).Count | Should -Be 0
@@ -486,12 +486,12 @@ Describe 'Graph-Fehlertext unter PS 5.1 und 7 (2.6.10)' {
 }
 
 Describe 'Stable-Pruefung 078 (2.6.13)' {
-    It 'Gemini B2: Treiberliste nur aus Leerzeichen geht nicht an Graph' {
+    It 'Pruefung B2: Treiberliste nur aus Leerzeichen geht nicht an Graph' {
         Mock -ModuleName HU.WinUpdate Invoke-HUIntuneGraph { throw 'darf nicht aufgerufen werden' }
         { Invoke-HUWuDriverAction -TenantKey 't' -Settings ([pscustomobject]@{}) -ProfileId 'p1' -Action 'approve' -DriverIds @(' ') } | Should -Throw '*Keine Treiber*'
         Should -Invoke -ModuleName HU.WinUpdate Invoke-HUIntuneGraph -Times 0 -Exactly
     }
-    It 'Grok B3: Retry-After als Zeitpunkt wird in Sekunden umgerechnet' {
+    It 'Pruefung 078 B3: Retry-After als Zeitpunkt wird in Sekunden umgerechnet' {
         try { Add-Type -AssemblyName System.Net.Http -ErrorAction Stop } catch { }
         if (-not ('System.Net.Http.HttpResponseMessage' -as [type])) { Set-ItResult -Skipped -Because 'System.Net.Http fehlt'; return }
         InModuleScope HU.Intune {

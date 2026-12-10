@@ -167,7 +167,7 @@ Describe 'App-Sicherung: Inhalt, Sichern, Wiederherstellen' {
     }
     It 'Sichern, oeffnen, wiederherstellen (mit Vorstand und pausierten Teams-Auftraegen)' {
         $src = @(Get-HUAppBackupSources -AppRoot $E.App -DataRoot $E.Dat -BackupRoot $E.Bk -IncludeMuster)
-        $r = New-HUAppBackup -Sources $src -Password $Pw -Folder $E.Out -AppVersion '2.5.9' -Pc 'NB 001' -Modules @([pscustomobject]@{ Id = 'MCP'; Version = '0.3.2' })
+        $r = New-HUAppBackup -Sources $src -Password $Pw -Folder $E.Out -AppVersion '2.5.9' -Pc 'NB 001' -Modules @([pscustomobject]@{ Id = 'Zusatzmodul'; Version = '0.3.2' })
         Split-Path -Leaf $r.Path | Should -Match '^HU-Sicherung_NB-001_\d{4}-\d{2}-\d{2}_\d{6}\.husicherung$'
         Test-Path -LiteralPath "$($r.Path).tmp" | Should -BeFalse
         $o = Open-HUAppBackup -Path $r.Path -Password $Pw -AppVersion '2.5.9' -AppRoot $E.App -DataRoot $E.Dat -BackupRoot $E.Bk
@@ -185,7 +185,7 @@ Describe 'App-Sicherung: Inhalt, Sichern, Wiederherstellen' {
         $tj = Get-Content -LiteralPath (Join-Path (Join-Path $E.App 'Config') 'teams-jobs.json') -Raw | ConvertFrom-Json
         ($tj.jobs | Where-Object Id -eq 'a1').Enabled | Should -BeTrue
         ($tj.jobs | Where-Object Id -eq 'a2').Enabled | Should -BeFalse
-        $w.Modules[0].Id | Should -Be 'MCP'
+        $w.Modules[0].Id | Should -Be 'Zusatzmodul'
     }
     It 'settings.json, die sich nicht laden laesst: nichts geschrieben' {
         $src = @(Get-HUAppBackupSources -AppRoot $E.App -DataRoot $E.Dat)
@@ -253,7 +253,7 @@ Describe 'App-Sicherung: Inhalt, Sichern, Wiederherstellen' {
     }
 }
 
-Describe 'App-Sicherung: Teams-Ziele (Udo 27.10.)' {
+Describe 'App-Sicherung: Teams-Ziele (Betreiber 27.10.)' {
     BeforeAll { $script:E2 = & $script:Mk; $script:Pw2 = 'Korrekt-Pferd-42' }
     It 'Ziele gehen nur verschluesselt mit, Wiederherstellen ueber den Handler, Auftraege bleiben an' {
         $src = @(Get-HUAppBackupSources -AppRoot $E2.App -DataRoot $E2.Dat)

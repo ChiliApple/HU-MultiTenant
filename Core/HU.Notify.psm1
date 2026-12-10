@@ -802,7 +802,7 @@ function Send-HUTeamsCard {
                     if ($rsp.Headers.PSObject.Properties['RetryAfter'] -and $rsp.Headers.RetryAfter) {
                         $rh = $rsp.Headers.RetryAfter
                         if ($rh.Delta) { $ra = [int]$rh.Delta.TotalSeconds }
-                        elseif ($rh.Date) { $ra = [int][Math]::Ceiling(([DateTimeOffset]$rh.Date - [DateTimeOffset]::UtcNow).TotalSeconds) }   # 078 Grok B3
+                        elseif ($rh.Date) { $ra = [int][Math]::Ceiling(([DateTimeOffset]$rh.Date - [DateTimeOffset]::UtcNow).TotalSeconds) }   # Pruefung 078 B3
                     }
                 } catch { }
                 if (-not $ra) { try { $ra = [int]"$($rsp.Headers['Retry-After'])" } catch { } }

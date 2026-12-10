@@ -648,7 +648,7 @@ $k
 }
 
 
-# --- Aufbewahrung (Konzept 4.7, Udo 26.10.: 6 Monate): alte Protokoll-/Paket-Ordner finden -------------------
+# --- Aufbewahrung (Konzept 4.7, Betreiber 26.10.: 6 Monate): alte Protokoll-/Paket-Ordner finden -------------------
 # Ordner Ausscheiden\<Tenant>\<yyyy-MM-dd>\ - das Datum im Ordnernamen zaehlt. Geloescht wird nur nach Rueckfrage.
 function Get-APAlteProtokolle([int]$Monate = 6, [string]$Dir = '') {
     $base = Join-Path $(if ($Dir) { $Dir } else { Get-APArchivDir }) 'Ausscheiden'

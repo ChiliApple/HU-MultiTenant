@@ -1883,7 +1883,7 @@ function Initialize-HUAddonAutopilot {
     $c.apBtnTable.Add_Click({
             $r = @($script:Controls['apGrid'].ItemsSource | Where-Object { $_ })
             if (-not $r.Count) { Show-HUMessage 'Noch keine Geraete - zuerst Laden.' -Icon Info; return }
-            # Inventar mit Benutzer (UPN), ohne Hash (Udo 26.10.: UPN immer mit)
+            # Inventar mit Benutzer (UPN), ohne Hash (Betreiber 26.10.: UPN immer mit)
             Show-HUQSTable -Title 'Autopilot - Geraete' -FilePrefix 'Autopilot-Inventar' -Objects @($r | Select-Object @{ n = 'Tenant'; e = { $_.TenantName } }, Status, Seriennummer, Hersteller, Modell, @{ n = 'Group Tag'; e = { $_.GroupTag } }, Profil, Registrierung, @{ n = 'In Intune'; e = { $_.InIntune } }, @{ n = 'Geraetename'; e = { $_.Geraetename } }, @{ n = 'Benutzer (UPN)'; e = { $_.Benutzer } }, @{ n = 'Eingerichtet am'; e = { $_.EingerichtetAm } }, @{ n = 'Letzter Kontakt'; e = { $_.LetzterKontakt } }, @{ n = 'Letzter Sync'; e = { $_.LetzterSync } }, Hinweis)
         })
     # Hash-Archiv

@@ -312,7 +312,7 @@ function Start-HUMuDelete {
 # Zur Analyse wechseln und den Vergleich mit den angehakten Paketen starten
 function Start-HUMuCompare {
     $c = $script:Controls
-    # 2.5.8: der Knopf sitzt am rechts gezeigten Paket - dieses vergleichen. Ist es nicht angehakt, kommt es dazu (069 B5, Udo: nur dazunehmen).
+    # 2.5.8: der Knopf sitzt am rechts gezeigten Paket - dieses vergleichen. Ist es nicht angehakt, kommt es dazu (069 B5, Betreiber: nur dazunehmen).
     $sel = @(Get-HUMuSelIds)
     if ($script:MuCur -and $sel -notcontains $script:MuCur) {
         Set-HUMuSelIds @(@($sel) + @($script:MuCur))

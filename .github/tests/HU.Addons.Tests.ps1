@@ -169,7 +169,7 @@ Describe 'Zusatzmodule: AddonsDev ohne Neustart-Hinweis (2.6.22)' {
         $script:AppRoot = Join-Path $script:Tmp 'app'
         $script:LoadedAddons = @(
             [pscustomobject]@{ Id = 'Kinderschutz'; Version = [Version]'0.2.4'; Dir = (Join-Path $script:AppRoot 'AddonsDev\Kinderschutz') }
-            [pscustomobject]@{ Id = 'MCP'; Version = [Version]'0.5.8'; Dir = (Join-Path $script:AppRoot 'Addons\MCP') }
+            [pscustomobject]@{ Id = 'Zusatzmodul'; Version = [Version]'0.5.8'; Dir = (Join-Path $script:AppRoot 'Addons\Zusatzmodul') }
             [pscustomobject]@{ Id = 'Autopilot'; Version = [Version]'0.5.6'; Dir = (Join-Path $script:AppRoot 'Modules\Autopilot') })
         $h = Get-HUAddonDevVersions
         @($h.Keys) | Should -Be @('Kinderschutz')

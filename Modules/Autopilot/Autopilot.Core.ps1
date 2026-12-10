@@ -139,7 +139,7 @@ function Get-APStatus([string]$ProfilRoh, [string]$GroupTag) {
     }
 }
 
-# Eine Zeile fuer die Uebersicht (ohne Hash). Benutzer fuer Anzeige und Inventar-Export (Udo 26.10.), nie ins Hash-Archiv.
+# Eine Zeile fuer die Uebersicht (ohne Hash). Benutzer fuer Anzeige und Inventar-Export (Betreiber 26.10.), nie ins Hash-Archiv.
 function ConvertTo-APZeile($Ap, [hashtable]$IntuneById, [hashtable]$IntuneBySerial, [string]$TenantKey) {
     $ser = "$($Ap.serialNumber)"
     $prof = if ($Ap.PSObject.Properties['deploymentProfileAssignmentStatus']) { "$($Ap.deploymentProfileAssignmentStatus)" } else { 'unknown' }
@@ -415,7 +415,7 @@ function Get-APRegelTerme([string]$Regel) {
     $unklar = ("$Regel" -match '(?i)OrderID' -and -not $terme.Count)
     return [pscustomobject]@{ Terme = $terme; Komplex = [bool]$komplex; Unklar = [bool]$unklar }
 }
-# Faengt die Regel JEDES Geraet mit diesem Tag sicher? Positivliste als kleine Grammatik (Udo 30.11.2026, 2.6.27):
+# Faengt die Regel JEDES Geraet mit diesem Tag sicher? Positivliste als kleine Grammatik (Betreiber 30.11.2026, 2.6.27):
 #   regel := term (or term)*
 #   term  := ( regel ) | PROP any ( lam (or lam)* ) | PROP OP wert
 #   lam   := _ OP wert

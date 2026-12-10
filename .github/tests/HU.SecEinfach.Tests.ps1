@@ -417,7 +417,7 @@ Describe 'Detailliste der L-Regeln' {
         @(Get-HUSecItems -TenantKey 'T1' -Settings $set -RuleId 'L05')[0].Ereignis | Should -Be 'Delete conditional access policy'
     }
 
-    It 'liefert Details nur mit -KeepDetail (Remote FB und MCP bekommen sie nie)' {
+    It 'liefert Details nur mit -KeepDetail (Remote FB und Zusatzmodul bekommen sie nie)' {
         $global:HUSecEeps = New-Object System.Collections.Generic.List[string]
         $global:HUSecEfx = @{ 'subscribedSkus' = , @(); "'RoleManagement'" = @(); "'DirectoryManagement'" = @(); "'ApplicationManagement'" = @()
             "'Policy'" = @((Ev 'Policy' 'Update conditional access policy')) }

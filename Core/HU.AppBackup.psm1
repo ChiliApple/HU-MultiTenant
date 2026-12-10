@@ -265,9 +265,9 @@ function Unprotect-HUAppBackupBytes {
 
 # ================================================================== Inhalt (feste Positivliste) ==================================================================
 # Name in der Sicherung -> Ziel. Nur diese Namen werden gesichert und wiederhergestellt (070).
-# Teams-Ziele (Webhook-Adressen, Udo 27.10.): nicht die DPAPI-Datei, sondern entschluesselt als special/teams-ziele.json
+# Teams-Ziele (Webhook-Adressen, Betreiber 27.10.): nicht die DPAPI-Datei, sondern entschluesselt als special/teams-ziele.json
 #      INNERHALB der verschluesselten Sicherung; beim Wiederherstellen ueber HU.Notify neu verschluesselt (SpecialHandler).
-# Nie: *.cred, notify-targets.json (Datei, DPAPI), remote-marks.json (070 B1, Udo), remote-devices.json, remote-pin.json, remote-push.json,
+# Nie: *.cred, notify-targets.json (Datei, DPAPI), remote-marks.json (070 B1, Betreiber), remote-devices.json, remote-pin.json, remote-push.json,
 #      muster-rechte-*.json, katalog\, addons\ (Zugangsschluessel), Logs, Programmdateien, Zertifikate.
 $script:HUAbConfigFiles  = @('settings.json', 'quick-snippets.json', 'remediations.json', 'apps.json', 'teams-jobs.json')
 $script:HUAbAppDataFiles = @('ui-state.json', 'remote.json', 'notify-categories.json')
@@ -714,7 +714,7 @@ function Remove-HUAppBackupPassword([string]$DataRoot) { Remove-Item -LiteralPat
 function Test-HUAppBackupDue {
     <#
         Automatik faellig? $Mode 'aus'|'taeglich'|'woechentlich', $Last = Zeitpunkt der letzten erfolgreichen Sicherung.
-        Nach Kalendertagen (Udo 27.10.): taeglich = heute noch keine Sicherung, woechentlich = seit 7 Kalendertagen keine.
+        Nach Kalendertagen (Betreiber 27.10.): taeglich = heute noch keine Sicherung, woechentlich = seit 7 Kalendertagen keine.
         So bleibt der Zeitpunkt stabil - beim ersten Start des Tages bzw. kurz nach Mitternacht, wenn die App durchlaeuft.
     #>
     param([string]$Mode, [object]$Last, [datetime]$Now = (Get-Date))
