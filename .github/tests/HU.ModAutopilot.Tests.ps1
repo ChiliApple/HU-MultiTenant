@@ -446,3 +446,19 @@ Describe 'Pakete fuer Eltern: Texte, Werte, BitLocker' {
         $t | Should -Match ([regex]::Escape($script:KeyTxt))
     }
 }
+
+Describe 'Ausscheiden: Loeschen laeuft schon' {
+    BeforeAll {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Autopilot.Core.ps1'), [ref]$null, [ref]$null)
+        . ([scriptblock]::Create(($ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Test-APLoeschenLaeuft' }, $true)).Extent.Text))
+    }
+    It '400 mit ZtdDeviceDeletionInProgess gilt als laufendes Loeschen, andere Fehler und Erfolg nicht' {
+        $msg = '{ "_version": 3, "Message": "Deletion for the device ...", "CustomApiErrorPhrase": "ZtdDeviceDeletionInProgess" }'
+        Test-APLoeschenLaeuft ([pscustomobject]@{ IsError = $true; StatusCode = 400; ErrorMessage = $msg }) | Should -BeTrue
+        Test-APLoeschenLaeuft ([pscustomobject]@{ IsError = $true; StatusCode = 400; ErrorMessage = 'ZtdDeviceDeletionInProgress' }) | Should -BeTrue -Because 'richtige Schreibweise'
+        Test-APLoeschenLaeuft ([pscustomobject]@{ IsError = $true; StatusCode = 400; ErrorMessage = 'BadRequest' }) | Should -BeFalse
+        Test-APLoeschenLaeuft ([pscustomobject]@{ IsError = $true; StatusCode = 403; ErrorMessage = $msg }) | Should -BeFalse
+        Test-APLoeschenLaeuft ([pscustomobject]@{ IsError = $false; StatusCode = 204; ErrorMessage = '' }) | Should -BeFalse
+        Test-APLoeschenLaeuft $null | Should -BeFalse
+    }
+}

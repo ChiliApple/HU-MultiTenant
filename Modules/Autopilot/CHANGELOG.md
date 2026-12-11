@@ -1,5 +1,11 @@
 # Changelog – Zusatzmodul Autopilot
 
+## v0.5.9 – 11.12.2026 (mit HU-MultiTenant 2.6.28 Test)
+
+### 🧹 Ausscheiden und Zurückziehen
+- **Kein Fehler mehr, wenn das Löschen schon läuft:** Wurde der Autopilot-Eintrag vorher schon gelöscht, z. B. im Intune-Portal, und ist er noch in der Liste, meldete Microsoft "Löschen läuft bereits" (400, ZtdDeviceDeletionInProgess). Die App zeigte dann "Fehler" und schickte keinen Wipe.
+  - Jetzt gilt der Eintrag als entfernt. Die App wartet wie gewohnt, bis er weg ist, und schickt danach den Wipe bzw. das Zurückziehen.
+
 ## v0.5.8 – 30.11.2026 (mit HU-MultiTenant 2.6.27 Test)
 
 ### 🧩 Aufnehmen

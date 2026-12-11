@@ -120,6 +120,12 @@ function ConvertTo-APZeit($Wert) {
     return $d.ToString('yyyy-MM-dd HH:mm')
 }
 function Test-APLeereId([string]$Id) { return (-not $Id -or $Id -match '^[0-]+$') }
+# DELETE auf einen Autopilot-Eintrag, dessen Loeschen schon laeuft (z. B. im Portal angestossen): Graph antwortet 400 mit
+# CustomApiErrorPhrase "ZtdDeviceDeletionInProgess" (so geschrieben, gesehen 11.12.2026). Das ist kein Fehler: der Eintrag geht weg.
+function Test-APLoeschenLaeuft($R) {
+    if (-not ($R -and $R.PSObject.Properties['IsError'] -and $R.IsError)) { return $false }
+    return ("$($R.StatusCode)" -eq '400' -and "$($R.ErrorMessage)" -match 'ZtdDeviceDeletionInProg')
+}
 # Seriennummer fuer Vergleiche (Gross, ohne Leerzeichen)
 function ConvertTo-APSerial([string]$S) { return ("$S" -replace '\s', '').ToUpperInvariant() }
 
@@ -799,7 +805,8 @@ function Start-APAusscheiden([string]$TenantKey, $Settings, [object[]]$Geraete, 
             catch { $x.Benutzer = 'Fehler'; $x.Fehler += "Benutzer aufheben: $($_.Exception.Message)" }
         }
         $r = Invoke-GraphRequestWithRetry -Token $tok -Endpoint "https://graph.microsoft.com/v1.0/deviceManagement/windowsAutopilotDeviceIdentities/$apId" -Method DELETE
-        if ($r -and $r.PSObject.Properties['IsError'] -and $r.IsError) { $x.Ap = 'Fehler'; $x.Fehler += "Autopilot entfernen: $($r.StatusCode) $($r.ErrorMessage)" } else { $x.Ap = 'entfernt' }
+        if (Test-APLoeschenLaeuft $r) { $x.Ap = 'entfernt'; Write-HULog -Message "$($g.Seriennummer): Loeschen des Autopilot-Eintrags laeuft bereits" -Level 'INFO' -Tenant $TenantKey }
+        elseif ($r -and $r.PSObject.Properties['IsError'] -and $r.IsError) { $x.Ap = 'Fehler'; $x.Fehler += "Autopilot entfernen: $($r.StatusCode) $($r.ErrorMessage)" } else { $x.Ap = 'entfernt' }
         Write-HULog -Message "$($g.Seriennummer): Autopilot-Eintrag $(if ($x.Ap -eq 'entfernt') { 'zum Entfernen gesendet' } else { 'NICHT entfernt' })" -Level $(if ($x.Ap -eq 'entfernt') { 'INFO' } else { 'WARN' }) -Tenant $TenantKey
     }
     # 3. Liste nachlesen, bis alle entfernten Eintraege weg sind
@@ -925,7 +932,7 @@ function Start-APZurueckziehen([string]$TenantKey, $Settings, [object[]]$Geraete
                 if ($set.ContainsKey($k)) {
                     if ("$($g.ApBenutzer)") { try { [void](Invoke-APWrite $tok "/deviceManagement/windowsAutopilotDeviceIdentities/$($set[$k])/unassignUserFromDevice" 'POST' @{}) } catch { $f += "Benutzer aufheben: $($_.Exception.Message)" } }
                     $r = Invoke-GraphRequestWithRetry -Token $tok -Endpoint "https://graph.microsoft.com/v1.0/deviceManagement/windowsAutopilotDeviceIdentities/$($set[$k])" -Method DELETE
-                    $ap = if ($r -and $r.PSObject.Properties['IsError'] -and $r.IsError) { $f += "Autopilot entfernen: $($r.StatusCode) $($r.ErrorMessage)"; 'Fehler' } else { 'entfernt' }
+                    $ap = if (Test-APLoeschenLaeuft $r) { 'entfernt' } elseif ($r -and $r.PSObject.Properties['IsError'] -and $r.IsError) { $f += "Autopilot entfernen: $($r.StatusCode) $($r.ErrorMessage)"; 'Fehler' } else { 'entfernt' }
                 } else { $ap = 'keiner' }
             } else { $ap = 'bleibt' }
             # 065 B1: Autopilot-Eintrag nicht entfernt -> KEIN Retire (das Geraet wuerde beim Zuruecksetzen wieder ins Schul-Setup gehen)
