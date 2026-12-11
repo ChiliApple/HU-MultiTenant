@@ -18,7 +18,7 @@
 - Sichern hat keine 2-GB-Grenze mehr, Prüfen und Wiederherstellen nehmen aber weiter höchstens 512 MB je Datei und 2 GB gesamt an. Die App warnt beim Sichern, wenn eine Sicherung darüber liegt.
 
 ### ✅ Qualität
-- **Tests:** 68 automatische Tests, alle bestanden unter Windows PowerShell 5.1 und PowerShell 7.
+- **Tests:** 1600 automatische Tests, alle bestanden unter Windows PowerShell 5.1 und PowerShell 7.
 
 ## v2.6.29 (Testversion)
 
