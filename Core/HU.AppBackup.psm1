@@ -297,6 +297,11 @@ $script:HUAbSpecial = @{ 'special/teams-ziele.json' = 'notify-targets.json' }
 # Autopilot: Pakete fuer Eltern enthalten BitLocker-Schluessel im Klartext (ZIP und Mail-Entwurf); Protokolle und Archiv bleiben gesichert.
 $script:HUAbAddonAusschluss = @('^Autopilot/Ausscheiden/[^/]+/[^/]+/Pakete_[^/]*/')
 $script:HUAbFileRx = '^HU-Sicherung_[A-Za-z0-9-]{1,40}_\d{4}-\d{2}-\d{2}_\d{6}\.husicherung$'
+# 2.6.30: eigene Sicherungsdateien samt Teil-Datei (.tmp waehrend des Schreibens) - nie in eine Sicherung aufnehmen,
+# auch wenn der Sicherungsordner im Ordner der Tenant-Backups liegt (sonst enthaelt jede Sicherung alle vorherigen)
+$script:HUAbOwnFileRx = '^HU-Sicherung_[A-Za-z0-9-]{1,40}_\d{4}-\d{2}-\d{2}_\d{6}\.husicherung(\.tmp)?$'
+# 2.6.30: Quelldateien blockweise in den ZIP-Eintrag kopieren (keine Datei mehr ganz im Speicher)
+$script:HUAbCopyBuffer = 1MB
 # 071 B3: alles wird beim Lesen im Speicher gehalten -> Gesamtgrenze 2 GB
 $script:HUAbLimits = @{ Files = 200000; EntryBytes = 512MB; TotalBytes = 2GB }
 
@@ -360,9 +365,11 @@ function Get-HUAbFiles([string]$Dir) {
 }
 
 function Get-HUAppBackupSources {
-    <# Welche Dateien in die Sicherung gehen: @{ Name; Path; Area }. #>
+    <# Welche Dateien in die Sicherung gehen: @{ Name; Path; Area }.
+       -Stats (optional): bekommt OwnSkipped = Zahl der ausgelassenen eigenen Sicherungsdateien unter BackupRoot. #>
     param([Parameter(Mandatory)][string]$AppRoot, [Parameter(Mandatory)][string]$DataRoot, [string]$BackupRoot = '',
-        [switch]$IncludeMuster, [switch]$IncludeTenantBackups)
+        [switch]$IncludeMuster, [switch]$IncludeTenantBackups, [hashtable]$Stats = $null)
+    if ($null -ne $Stats) { $Stats['OwnSkipped'] = 0 }
     $out = New-Object System.Collections.Generic.List[object]
     $add = { param($n, $p) $out.Add([pscustomobject]@{ Name = $n; Path = $p; Area = (Get-HUAppBackupArea $n) }) }
     $cfg = Join-Path $AppRoot 'Config'
@@ -397,24 +404,46 @@ function Get-HUAppBackupSources {
                 if (-not $IncludeTenantBackups) { continue }
                 $n = "backups/$rel"
             }
+            # eigene Sicherungen (in jedem Unterordner) nie mitnehmen
+            if ($i.Name -match $script:HUAbOwnFileRx) { if ($null -ne $Stats) { $Stats['OwnSkipped']++ }; continue }
             if (Test-HUAbRelPath $n) { & $add $n $i.FullName }
         }
     }
     return $out.ToArray()
 }
 
-function Read-HUAbFileBytes([string]$Path) {
-    # 070 B7: die App kann gerade schreiben -> mit Wiederholung und FileShare.ReadWrite lesen
+function Open-HUAbReadFile([string]$Path) {
+    # 070 B7: die App kann gerade schreiben -> mit Wiederholung und FileShare.ReadWrite oeffnen
+    # 2.6.30: nur oeffnen (der Aufrufer liest blockweise), damit keine Datei mehr ganz im Speicher liegt
     for ($try = 1; ; $try++) {
         try {
-            $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-            try { $ms = New-Object IO.MemoryStream; $fs.CopyTo($ms); return , $ms.ToArray() } finally { $fs.Dispose() }
+            return (New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete), 65536))
         } catch {
             # Datei inzwischen geloescht: Wiederholen bringt nichts (der Aufrufer entscheidet)
             if ($try -ge 3 -or -not [IO.File]::Exists($Path)) { throw }
             Start-Sleep -Milliseconds 300
         }
     }
+}
+
+function Copy-HUAbStreamHashed {
+    <# Kopiert blockweise von $Source nach $Target und rechnet SHA-256 mit. Rueckgabe: @{ Size (gelesene Bytes); Sha256 (hex, klein) } - gleiches Format wie Get-HUAbSha256. #>
+    param([Parameter(Mandatory)][IO.Stream]$Source, [Parameter(Mandatory)][IO.Stream]$Target, [int]$BufferSize = $script:HUAbCopyBuffer, [byte[]]$Buffer = $null)
+    $h = [Security.Cryptography.SHA256]::Create()
+    try {
+        # Puffer kann je Sicherungslauf einmal angelegt und hier wiederverwendet werden
+        # (direkt zuweisen: $( ... ) oder eine Pipeline machen aus byte[] ein object[], Read schriebe dann in eine Kopie)
+        $buf = $Buffer
+        if ($null -eq $buf -or $buf.Length -eq 0) { $buf = New-Object byte[] $BufferSize }
+        $size = [int64]0
+        while (($r = $Source.Read($buf, 0, $buf.Length)) -gt 0) {
+            [void]$h.TransformBlock($buf, 0, $r, $null, 0)
+            $Target.Write($buf, 0, $r)
+            $size += $r
+        }
+        [void]$h.TransformFinalBlock((New-Object byte[] 0), 0, 0)
+        return [pscustomobject]@{ Size = $size; Sha256 = (($h.Hash | ForEach-Object { $_.ToString('x2') }) -join '') }
+    } finally { $h.Dispose() }
 }
 
 function Get-HUAbSha256([byte[]]$Bytes) {
@@ -448,7 +477,8 @@ function New-HUAppBackup {
     <#
     .SYNOPSIS
         Sicherung schreiben: ZIP (Manifest mit SHA-256) -> verschluesseln -> .tmp -> Flush -> zuruecklesen und MAC pruefen -> umbenennen -> alte aufraeumen.
-        Rueckgabe: @{ Path; Files; Bytes; Removed; Skipped (Namen der inzwischen geloeschten Quelldateien) }.
+        Rueckgabe: @{ Path; Files; Bytes; Removed; Skipped (Namen der inzwischen geloeschten Quelldateien);
+        Warning (2.6.30: Text, wenn Pruefen/Wiederherstellen die Sicherung wegen der Grenzen ablehnen wuerde, sonst '') }.
     #>
     param([Parameter(Mandatory)][object[]]$Sources, [Parameter(Mandatory)][object]$Password, [Parameter(Mandatory)][string]$Folder,
         [Parameter(Mandatory)][string]$AppVersion, [string]$Pc = $env:COMPUTERNAME, [int]$Keep = 10, [object[]]$Modules = @(),
@@ -466,6 +496,7 @@ function New-HUAppBackup {
     $man = New-Object System.Collections.Generic.List[object]
     $skipped = New-Object System.Collections.Generic.List[string]
     $bytes = [int64]0
+    $copyBuf = New-Object byte[] $script:HUAbCopyBuffer   # ein Kopierpuffer fuer alle Dateien dieses Laufs
     # Fortschritt fuer die Oberflaeche (synchronisierte Hashtable aus dem UI-Thread)
     $prog = { param($ph, $d) if ($null -ne $Progress) { $Progress['Phase'] = $ph; $Progress['Done'] = $d; $Progress['Total'] = $Sources.Count } }
     & $prog 'Dateien' 0
@@ -475,15 +506,19 @@ function New-HUAppBackup {
             foreach ($s in $Sources) {
                 # Datei seit dem Zusammenstellen der Liste geloescht (z. B. alter Tenant-Stand beim Aufraeumen):
                 # ueberspringen statt die ganze Sicherung abzubrechen. Andere Lesefehler brechen weiter ab.
-                $data = $null
-                try { $data = Read-HUAbFileBytes $s.Path }
+                # 2.6.30: erst oeffnen, dann den ZIP-Eintrag anlegen (sonst bliebe bei einer geloeschten Datei ein leerer Eintrag),
+                # dann blockweise kopieren - Groesse und SHA-256 aus den gelesenen Bytes (keine 2-GB-Grenze je Datei mehr)
+                $in = $null
+                try { $in = Open-HUAbReadFile $s.Path }
                 catch { if (-not [IO.File]::Exists($s.Path)) { $skipped.Add($s.Name); continue }; throw }
-                $lw = $null; try { $lw = [IO.File]::GetLastWriteTime($s.Path) } catch { }
-                $e = $zip.CreateEntry($s.Name, [IO.Compression.CompressionLevel]::Optimal)
-                if ($lw) { try { $e.LastWriteTime = $lw } catch { } }
-                $w = $e.Open(); try { $w.Write($data, 0, $data.Length) } finally { $w.Dispose() }
-                $man.Add([pscustomobject]@{ Name = $s.Name; Size = $data.Length; Sha256 = (Get-HUAbSha256 $data); Changed = $(if ($lw) { $lw.ToString('s') } else { '' }) })
-                $bytes += $data.Length
+                try {
+                    $lw = $null; try { $lw = [IO.File]::GetLastWriteTime($s.Path) } catch { }
+                    $e = $zip.CreateEntry($s.Name, [IO.Compression.CompressionLevel]::Optimal)
+                    if ($lw) { try { $e.LastWriteTime = $lw } catch { } }
+                    $w = $e.Open(); try { $cp = Copy-HUAbStreamHashed -Source $in -Target $w -Buffer $copyBuf } finally { $w.Dispose() }
+                } finally { $in.Dispose() }
+                $man.Add([pscustomobject]@{ Name = $s.Name; Size = $cp.Size; Sha256 = $cp.Sha256; Changed = $(if ($lw) { $lw.ToString('s') } else { '' }) })
+                $bytes += $cp.Size
                 if (($man.Count % 25) -eq 0) { & $prog 'Dateien' $man.Count }
             }
             # Sonderinhalte (im Speicher erzeugt, z. B. Teams-Ziele)
@@ -496,6 +531,8 @@ function New-HUAppBackup {
             }
             $mj = [Text.Encoding]::UTF8.GetBytes((([pscustomobject]@{ Format = 1; App = $AppVersion; Created = $Now.ToString('s'); Files = $man.ToArray(); Modules = @($Modules) }) | ConvertTo-Json -Depth 6))
             $e = $zip.CreateEntry('meta/manifest.json'); $w = $e.Open(); try { $w.Write($mj, 0, $mj.Length) } finally { $w.Dispose() }
+            # 2.6.30: dieselben Grenzen wie beim Oeffnen pruefen - nicht abbrechen, nur warnen
+            $warn = Get-HUAbLimitWarning -Entries $man.ToArray() -ManifestBytes $mj.Length
         } finally { $zip.Dispose() }
         [void]$zs.Seek(0, 'Begin')
         & $prog 'Verschluesseln' $Sources.Count
@@ -514,7 +551,24 @@ function New-HUAppBackup {
     } catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; throw "Sicherung nach dem Schreiben nicht lesbar - verworfen: $($_.Exception.Message)" }
     Move-Item -LiteralPath $tmp -Destination $final -Force
     $removed = @(Remove-HUAppBackupOld -Folder $Folder -Keep $Keep -Pc $Pc)
-    return [pscustomobject]@{ Path = $final; Files = $man.Count; Bytes = $bytes; Removed = $removed; Skipped = $skipped.ToArray() }
+    return [pscustomobject]@{ Path = $final; Files = $man.Count; Bytes = $bytes; Removed = $removed; Skipped = $skipped.ToArray(); Warning = $warn }
+}
+
+function Get-HUAbLimitWarning {
+    <# 2.6.30: Text fuer Anwender, wenn Open-HUAppBackup diese Inhalte ablehnen wuerde (gleiche Grenzen aus $script:HUAbLimits), sonst ''.
+       Entries: @{ Name; Size } aller Eintraege; ManifestBytes zaehlt wie beim Oeffnen zur Gesamtgroesse. #>
+    param([object[]]$Entries = @(), [int64]$ManifestBytes = 0)
+    $L = $script:HUAbLimits
+    $mb = { param([int64]$b) [Math]::Round($b / 1MB, 1).ToString([Globalization.CultureInfo]::InvariantCulture) }
+    $total = [int64]$ManifestBytes; $big = $null
+    foreach ($x in @($Entries)) { $total += [int64]$x.Size; if ($null -eq $big -or [int64]$x.Size -gt [int64]$big.Size) { $big = $x } }
+    $parts = New-Object System.Collections.Generic.List[string]
+    if ($big -and [int64]$big.Size -gt $L.EntryBytes) { $parts.Add("Datei '$($big.Name)' mit $(& $mb $big.Size) MB, erlaubt $(& $mb $L.EntryBytes) MB je Datei") }
+    # beim Oeffnen zaehlt das Manifest als Eintrag mit
+    if ((@($Entries).Count + 1) -gt $L.Files) { $parts.Add("$(@($Entries).Count) Dateien, erlaubt $($L.Files)") }
+    if ($total -gt $L.TotalBytes) { $parts.Add("gesamt $(& $mb $total) MB, erlaubt $(& $mb $L.TotalBytes) MB") }
+    if (-not $parts.Count) { return '' }
+    return "Diese Sicherung ist groesser als das, was Pruefen und Wiederherstellen annehmen ($($parts -join ' / ')). Sie laesst sich so nicht wiederherstellen."
 }
 
 function Get-HUAppBackupList([string]$Folder) {
