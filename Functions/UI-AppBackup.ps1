@@ -5,7 +5,8 @@
 .DESCRIPTION
     Logik in Core\HU.AppBackup.psm1. Hier nur Oberflaeche und Ablauf.
     Einstellungen (settings.json, ui.*): appBackupPath, appBackupMode (aus|taeglich|woechentlich), appBackupKeep, appBackupMuster, appBackupTenant.
-    Zustand (ui-state.json): appBackupLast (letzte erfolgreiche Sicherung), appBackupResult (Text).
+    Zustand (ui-state.json): appBackupLast (letzte erfolgreiche Sicherung), appBackupResult (Text dazu, mit Groesse),
+    appBackupError / appBackupErrorTime (letzter Fehlschlag NACH der letzten erfolgreichen, sonst leer). Wird sofort gespeichert (2.6.30).
     Teams-Ziele (Webhook-Adressen) gehen entschluesselt NUR in die verschluesselte Sicherung und werden beim Wiederherstellen neu verschluesselt.
     Kennwort fuer die Automatik: %APPDATA%\HU-MultiTenant\sicherung-kennwort.dat (DPAPI, nur dieser Windows-Benutzer; nie in der Sicherung).
 .NOTES
@@ -42,6 +43,50 @@ function Get-HUAbConfig($S = $script:Settings) {
 
 function Get-HUAbBackupRoot {
     try { return (Get-HUBackupRoot $script:Settings) } catch { return '' }
+}
+
+# ---------------------------------------------------------------- Ergebnis merken und anzeigen (2.6.30) ----------------------------------------------------------------
+# Erfolg: Zeit und Text (mit Groesse) als letzter erfolgreicher Stand, ein frueherer Fehler gilt als erledigt.
+# Fehlschlag: der letzte erfolgreiche Stand bleibt, der Fehler kommt mit SEINER Zeit dazu.
+# Sofort in ui-state.json schreiben - sonst geht der Stand verloren, wenn die App nicht regulaer beendet wird
+# (dann war die Sicherung erstellt, die Anzeige und die Automatik kannten sie nach dem naechsten Start aber nicht).
+function Set-HUAbOutcome([switch]$Ok, [string]$Text, [datetime]$When = (Get-Date)) {
+    if ($Ok) {
+        Set-HUStateValue 'appBackupLast' $When.ToString('s')
+        Set-HUStateValue 'appBackupResult' $Text
+        Set-HUStateValue 'appBackupError' ''
+        Set-HUStateValue 'appBackupErrorTime' ''
+    } else {
+        # Text aus aelteren Versionen ("FEHLER: ...") nicht als Erfolgstext stehen lassen
+        if ("$(Get-HUStateValue 'appBackupResult' '')" -like 'FEHLER*' -or "$(Get-HUStateValue 'appBackupResult' '')" -like 'Automatik:*') { Set-HUStateValue 'appBackupResult' '' }
+        Set-HUStateValue 'appBackupError' $Text
+        Set-HUStateValue 'appBackupErrorTime' $When.ToString('s')
+    }
+    try { Save-HUUIState } catch { Write-Verbose "[AppBackup] Zustand nicht gespeichert: $_" }
+}
+
+function ConvertTo-HUAbTimeText($Value) {
+    if (-not "$Value") { return '' }
+    if ($Value -is [datetime]) { return $Value.ToString('dd.MM.yyyy HH:mm') }
+    try { return ([datetime]::Parse("$Value", [Globalization.CultureInfo]::InvariantCulture)).ToString('dd.MM.yyyy HH:mm') } catch { return "$Value" }
+}
+
+# Rueckgabe: @{ Last (Zeit der letzten erfolgreichen, Text); OkText; Error; ErrorTime; HasError }
+function Get-HUAbStatusInfo {
+    $last = ConvertTo-HUAbTimeText (Get-HUStateValue 'appBackupLast' '')
+    $res = "$(Get-HUStateValue 'appBackupResult' '')"
+    $err = "$(Get-HUStateValue 'appBackupError' '')"
+    $et = ConvertTo-HUAbTimeText (Get-HUStateValue 'appBackupErrorTime' '')
+    # aeltere Versionen schrieben den Fehler in appBackupResult (ohne eigene Zeit)
+    if (-not $err -and ($res -like 'FEHLER*' -or $res -like 'Automatik:*')) { $err = ($res -replace '^FEHLER:\s*', ''); $res = '' }
+    return [pscustomobject]@{ Last = $last; OkText = $res; Error = $err; ErrorTime = $et; HasError = [bool]$err }
+}
+
+# Zeile "Letzte Sicherung" im Reiter Sicherung
+function Format-HUAbStatusText($Info = (Get-HUAbStatusInfo)) {
+    $ok = $(if ($Info.Last) { "$($Info.Last)$(if ($Info.OkText) { "  -  $($Info.OkText)" })" } elseif ($Info.HasError) { 'noch keine erfolgreiche' } else { 'noch keine' })
+    if (-not $Info.HasError) { return $ok }
+    return "$ok`nFehlgeschlagen $(if ($Info.ErrorTime) { $Info.ErrorTime } else { '(Zeitpunkt unbekannt)' }): $($Info.Error)"
 }
 
 # ---------------------------------------------------------------- Kennwort-Dialog ----------------------------------------------------------------
@@ -136,14 +181,15 @@ function Update-HUAbMainStatus {
     if (-not $t) { return }
     $ic = [char]::ConvertFromUtf32(0x1F4BE)
     $run = Get-HUAbProgressText
-    $last = "$(Get-HUStateValue 'appBackupLast' '')"; $res = "$(Get-HUStateValue 'appBackupResult' '')"
-    $lt = $(if ($last) { try { ([datetime]::Parse($last, [Globalization.CultureInfo]::InvariantCulture)).ToString('dd.MM.yyyy HH:mm') } catch { $last } } else { '' })
+    $si = Get-HUAbStatusInfo
+    $lt = $si.Last; $res = $si.OkText
     $cfg = Get-HUAbConfig
     if ($run) {
         $p = $script:AbProg; $pc = $(if ($p -and [double]$p.Total -gt 0) { " $([int](100 * [double]$p.Done / [double]$p.Total)) %" } else { ' ...' })
         $t.Text = "$ic$pc"; $t.Foreground = (Get-HUBrush '#87CEFA' 'Fg'); $t.ToolTip = "App-Sicherung $run"
-    } elseif ($res -like 'FEHLER*' -or $res -like 'Automatik:*') {
-        $t.Text = "$ic !"; $t.Foreground = (Get-HUBrush '#FF9800' 'Fg'); $t.ToolTip = "App-Sicherung: $res$(if ($lt) { "`nLetzte erfolgreiche: $lt" })`nKlick: Einstellungen > Sicherung"
+    } elseif ($si.HasError) {
+        $t.Text = "$ic !"; $t.Foreground = (Get-HUBrush '#FF9800' 'Fg')
+        $t.ToolTip = "App-Sicherung fehlgeschlagen$(if ($si.ErrorTime) { " $($si.ErrorTime)" }): $($si.Error)$(if ($lt) { "`nLetzte erfolgreiche: $lt$(if ($res) { " ($res)" })" } else { "`nNoch keine erfolgreiche App-Sicherung" })`nKlick: Einstellungen > Sicherung"
     } else {
         $t.Text = "$ic"; $t.Foreground = (Get-HUBrush '#858585' 'Fg')
         $t.ToolTip = $(if ($lt) { "App-Sicherung: zuletzt $lt$(if ($res) { " ($res)" })`nAutomatisch: $($cfg.Mode)`nKlick: Einstellungen > Sicherung" } else { "Noch keine App-Sicherung`nKlick: Einstellungen > Sicherung" })
@@ -168,9 +214,10 @@ function Update-HUAbTabInfo {
     foreach ($b in 'btnAbNow', 'btnAbCheck', 'btnAbRestore') { $c[$b].IsEnabled = -not $run }
     $c.btnAbNow.Content = $(if ($run -like 'sichert*') { 'Sichert ...' } else { 'Jetzt sichern' })
     if ($run) { $c.txtAbLast.Text = $run; $c.txtAbLast.Foreground = (Get-HUBrush '#87CEFA' 'Fg'); return }
-    $c.txtAbLast.Foreground = (Get-HUBrush '#AAAAAA' 'Fg')
-    $last = "$(Get-HUStateValue 'appBackupLast' '')"; $res = "$(Get-HUStateValue 'appBackupResult' '')"
-    $c.txtAbLast.Text = $(if ($last) { "$(try { ([datetime]::Parse($last, [Globalization.CultureInfo]::InvariantCulture)).ToString('dd.MM.yyyy HH:mm') } catch { $last })$(if ($res) { "  -  $res" })" } elseif ($res) { $res } else { 'noch keine' })
+    # 2.6.30: letzter erfolgreicher Stand und (falls danach gescheitert) der Fehler mit seiner eigenen Zeit
+    $si = Get-HUAbStatusInfo
+    $c.txtAbLast.Foreground = $(if ($si.HasError) { (Get-HUBrush '#FF9800' 'Fg') } else { (Get-HUBrush '#AAAAAA' 'Fg') })
+    $c.txtAbLast.Text = Format-HUAbStatusText $si
 }
 
 # beim Speichern der Einstellungen (Rueckgabe: Fehlertext oder '')
@@ -214,7 +261,7 @@ function Start-HUAppBackupNow([switch]$FromDialog, [switch]$Auto) {
     $pw = $(if ($FromDialog -and $script:AbDlg -and $script:AbDlg.Pw) { $script:AbDlg.Pw } else { Get-HUAppBackupPassword -DataRoot $dr })
     if (-not $pw) {
         if ($Auto) {
-            Set-HUStateValue 'appBackupResult' 'Automatik: kein Kennwort gespeichert'; Write-HULogWarn 'App-Sicherung (automatisch): kein gespeichertes Kennwort - uebersprungen.'
+            Set-HUAbOutcome -Text 'Automatik: kein Kennwort gespeichert'; Write-HULogWarn 'App-Sicherung (automatisch): kein gespeichertes Kennwort - uebersprungen.'
             # 071 B4: dieser Hinweis hoechstens einmal am Tag
             $today = (Get-Date).ToString('yyyy-MM-dd')
             if ("$(Get-HUStateValue 'appBackupNoPwHint' '')" -ne $today) {
@@ -232,9 +279,11 @@ function Start-HUAppBackupNow([switch]$FromDialog, [switch]$Auto) {
     }
     if ((Test-HUJobRunning 'AppBackup') -or (Test-HUJobRunning 'AppBackupOpen')) { if (-not $Auto) { Show-HUMessage 'Es laeuft bereits eine App-Sicherung bzw. Pruefung.' -Icon Info -Owner $owner }; return }
     $bk = $(if ($muster -or $tenant) { Get-HUAbBackupRoot } else { '' })
-    $src = @()
-    try { $src = @(Get-HUAppBackupSources -AppRoot $script:AppRoot -DataRoot $dr -BackupRoot $bk -IncludeMuster:$muster -IncludeTenantBackups:$tenant) }
+    $src = @(); $srcStats = @{}
+    try { $src = @(Get-HUAppBackupSources -AppRoot $script:AppRoot -DataRoot $dr -BackupRoot $bk -IncludeMuster:$muster -IncludeTenantBackups:$tenant -Stats $srcStats) }
     catch { if (-not $Auto) { Show-HUMessage "Dateien nicht ermittelbar: $($_.Exception.Message)" -Icon Error -Owner $owner }; return }
+    # 2.6.30: liegt der Sicherungsordner im Ordner der Tenant-Backups, kommen fruehere App-Sicherungen nicht mehr mit
+    if ([int]$srcStats['OwnSkipped'] -gt 0) { Write-HULogInfo "App-Sicherung: $([int]$srcStats['OwnSkipped']) fruehere App-Sicherung(en) im Ordner der Tenant-Backups ausgelassen." }
     $mods = @(Get-HUAbModuleList (Get-HUAddonsDir))
     # Teams-Ziele (Betreiber 27.10.): entschluesselt nur innerhalb der verschluesselten Sicherung
     $extra = @{}
@@ -261,8 +310,7 @@ function Start-HUAppBackupNow([switch]$FromDialog, [switch]$Auto) {
             if ($script:AbExtra) { foreach ($k in @($script:AbExtra.Keys)) { try { [Array]::Clear($script:AbExtra[$k], 0, $script:AbExtra[$k].Length) } catch { } }; $script:AbExtra = $null }
             if ($r -and $r.Ok) {
                 $mb = [Math]::Round($r.Bytes / 1MB, 1)
-                Set-HUStateValue 'appBackupLast' ((Get-Date).ToString('s'))
-                Set-HUStateValue 'appBackupResult' "ok, $($r.Files) Dateien ($mb MB)$(if ($auto) { ', automatisch' })"
+                Set-HUAbOutcome -Ok -Text "ok, $($r.Files) Dateien ($mb MB)$(if ($auto) { ', automatisch' })"
                 Write-HULogOK "App-Sicherung: $(Split-Path -Leaf $r.Path) ($($r.Files) Dateien, $mb MB)$(if (@($r.Removed).Count) { " - alte entfernt: $(@($r.Removed).Count)" })"
                 # Dateien, die waehrend der Sicherung geloescht wurden (z. B. alte Tenant-Staende beim Aufraeumen)
                 $sk = @($r.Skipped)
@@ -271,7 +319,7 @@ function Start-HUAppBackupNow([switch]$FromDialog, [switch]$Auto) {
                 else { Show-HUToast -Title 'App-Sicherung erstellt' -Text "$($r.Files) Dateien, $mb MB - $(Split-Path -Leaf $r.Path)" -Icon Success -OnClick { Open-HUSettings -Tab 'Sicherung' } }
             } else {
                 $err = $(if ($r) { $r.Error } else { (@($Errors) -join ' ') })
-                Set-HUStateValue 'appBackupResult' "FEHLER: $err"
+                Set-HUAbOutcome -Text "$err"
                 Write-HULogError "App-Sicherung fehlgeschlagen: $err"
                 if (-not $auto) { Show-HUMessage "Sicherung fehlgeschlagen:`n$err" -Icon Error -Owner $(if ($script:AbDlg) { $script:AbDlg.W } else { $script:Window }) }
                 else { Show-HUToast -Title 'App-Sicherung fehlgeschlagen' -Text "$err`nKlick: Einstellungen > Sicherung" -Icon Error -OnClick { Open-HUSettings -Tab 'Sicherung' } }

@@ -1,5 +1,21 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.30 (Testversion)
+
+### 💾 App-Sicherung
+- **Keine Sicherung mehr in der Sicherung:** Liegt der Sicherungsordner im Ordner der Tenant-Backups oder darunter, kommen frühere App-Sicherungen nicht mehr mit. Bisher enthielt jede Sicherung alle vorherigen und wurde jeden Tag etwa doppelt so groß. Das Protokoll nennt, wie viele ausgelassen wurden.
+- **Große Dateien gehen wieder:** Die Sicherung scheiterte bei sehr großen Dateien mit "Stream was too long". Dateien werden jetzt stückweise gesichert, ohne sie ganz in den Speicher zu laden.
+  - Das Format bleibt gleich: ältere Sicherungen lassen sich weiter prüfen und wiederherstellen.
+- **"Letzte Sicherung" stimmt wieder:** Eine erfolgreiche Sicherung wird sofort gespeichert. Bisher ging sie verloren, wenn die App danach nicht regulär beendet wurde, und die Automatik sicherte beim nächsten Start noch einmal.
+- **Fehler mit eigener Zeit:** Scheitert ein Versuch, zeigt "Letzte Sicherung" den letzten erfolgreichen Stand mit Zeit und Größe und darunter den Fehler mit seiner Zeit. Bisher stand der neue Fehler neben der alten Erfolgszeit.
+
+### ⚠️ Nach dem Update
+- **Alte App-Sicherungen aufräumen:** Lag der Sicherungsordner im Ordner der Tenant-Backups, enthalten die bisherigen Sicherungen einander und sind unnötig groß. Zuerst eine neue Sicherung erstellen und mit "Prüfen" kontrollieren, danach können die alten gelöscht werden.
+  - Sehr große alte Sicherungen meldet "Prüfen" unter Umständen als "zu groß".
+
+### ✅ Qualität
+- **Tests:** 64 automatische Tests, alle bestanden unter Windows PowerShell 5.1 und PowerShell 7.
+
 ## v2.6.29 (Testversion)
 
 ### 💻 Modul Autopilot 0.5.9

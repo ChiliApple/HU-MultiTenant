@@ -112,6 +112,8 @@ Describe 'App-Sicherung: Inhalt, Sichern, Wiederherstellen' {
         $script:E = & $script:Mk
         $script:Pw = 'Korrekt-Pferd-42'
     }
+    # 2.6.30: Testordner HU-AB-* im Temp-Ordner nicht liegen lassen ($script:Mk selbst bleibt fuer die naechsten Bloecke)
+    AfterAll { Remove-Item -LiteralPath $script:E.B -Recurse -Force -ErrorAction SilentlyContinue }
     It 'Positivliste: nur erlaubte Dateien, nie Secrets/Freigaben/Kopplungen/Cache' {
         $src = @(Get-HUAppBackupSources -AppRoot $E.App -DataRoot $E.Dat -BackupRoot $E.Bk)
         $n = @($src.Name)
@@ -255,6 +257,7 @@ Describe 'App-Sicherung: Inhalt, Sichern, Wiederherstellen' {
 
 Describe 'App-Sicherung: Teams-Ziele (Betreiber 27.10.)' {
     BeforeAll { $script:E2 = & $script:Mk; $script:Pw2 = 'Korrekt-Pferd-42' }
+    AfterAll { Remove-Item -LiteralPath $script:E2.B -Recurse -Force -ErrorAction SilentlyContinue }
     It 'Ziele gehen nur verschluesselt mit, Wiederherstellen ueber den Handler, Auftraege bleiben an' {
         $src = @(Get-HUAppBackupSources -AppRoot $E2.App -DataRoot $E2.Dat)
         $tz = [Text.Encoding]::UTF8.GetBytes('{"v":1,"items":[{"Id":"z9","Name":"IT","Url":"https://example.webhook.office.com/x"}]}')
@@ -284,12 +287,14 @@ Describe 'App-Sicherung: Teams-Ziele (Betreiber 27.10.)' {
 Describe 'App-Sicherung: Pruefbefunde 071' {
     It 'Aufraeumen nur mit eigenem PC-Namen (gemeinsamer Ordner)' {
         $d = Join-Path ([IO.Path]::GetTempPath()) ("HU-AB-keep-" + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $d -Force | Out-Null
-        $t0 = Get-Date '2026-01-01'
-        foreach ($pc in 'PC-A', 'PC-B') { for ($i = 0; $i -lt 3; $i++) { $f = Join-Path $d (Get-HUAppBackupFileName $pc $t0.AddDays($i)); Set-Content -LiteralPath $f -Value 'x'; (Get-Item $f).LastWriteTime = $t0.AddDays($i + $(if ($pc -eq 'PC-B') { 10 } else { 0 })) } }
-        $rm = @(Remove-HUAppBackupOld -Folder $d -Keep 1 -Pc 'PC-A')
-        $rm.Count | Should -Be 2
-        @(Get-ChildItem -LiteralPath $d -Filter 'HU-Sicherung_PC-B_*').Count | Should -Be 3
-        @(Get-ChildItem -LiteralPath $d -Filter 'HU-Sicherung_PC-A_*').Count | Should -Be 1
+        try {
+            $t0 = Get-Date '2026-01-01'
+            foreach ($pc in 'PC-A', 'PC-B') { for ($i = 0; $i -lt 3; $i++) { $f = Join-Path $d (Get-HUAppBackupFileName $pc $t0.AddDays($i)); Set-Content -LiteralPath $f -Value 'x'; (Get-Item $f).LastWriteTime = $t0.AddDays($i + $(if ($pc -eq 'PC-B') { 10 } else { 0 })) } }
+            $rm = @(Remove-HUAppBackupOld -Folder $d -Keep 1 -Pc 'PC-A')
+            $rm.Count | Should -Be 2
+            @(Get-ChildItem -LiteralPath $d -Filter 'HU-Sicherung_PC-B_*').Count | Should -Be 3
+            @(Get-ChildItem -LiteralPath $d -Filter 'HU-Sicherung_PC-A_*').Count | Should -Be 1
+        } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 
