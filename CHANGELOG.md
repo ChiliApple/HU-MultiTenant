@@ -14,7 +14,7 @@
   - Sehr große alte Sicherungen meldet "Prüfen" unter Umständen als "zu groß".
 
 ### ✅ Qualität
-- **Tests:** 64 automatische Tests, alle bestanden unter Windows PowerShell 5.1 und PowerShell 7.
+- **Tests:** 68 automatische Tests, alle bestanden unter Windows PowerShell 5.1 und PowerShell 7.
 
 ## v2.6.29 (Testversion)
 

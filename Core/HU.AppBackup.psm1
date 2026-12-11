@@ -428,10 +428,13 @@ function Open-HUAbReadFile([string]$Path) {
 
 function Copy-HUAbStreamHashed {
     <# Kopiert blockweise von $Source nach $Target und rechnet SHA-256 mit. Rueckgabe: @{ Size (gelesene Bytes); Sha256 (hex, klein) } - gleiches Format wie Get-HUAbSha256. #>
-    param([Parameter(Mandatory)][IO.Stream]$Source, [Parameter(Mandatory)][IO.Stream]$Target, [int]$BufferSize = $script:HUAbCopyBuffer)
+    param([Parameter(Mandatory)][IO.Stream]$Source, [Parameter(Mandatory)][IO.Stream]$Target, [int]$BufferSize = $script:HUAbCopyBuffer, [byte[]]$Buffer = $null)
     $h = [Security.Cryptography.SHA256]::Create()
     try {
-        $buf = New-Object byte[] $BufferSize
+        # Puffer kann je Sicherungslauf einmal angelegt und hier wiederverwendet werden
+        # (direkt zuweisen: $( ... ) oder eine Pipeline machen aus byte[] ein object[], Read schriebe dann in eine Kopie)
+        $buf = $Buffer
+        if ($null -eq $buf -or $buf.Length -eq 0) { $buf = New-Object byte[] $BufferSize }
         $size = [int64]0
         while (($r = $Source.Read($buf, 0, $buf.Length)) -gt 0) {
             [void]$h.TransformBlock($buf, 0, $r, $null, 0)
@@ -492,6 +495,7 @@ function New-HUAppBackup {
     $man = New-Object System.Collections.Generic.List[object]
     $skipped = New-Object System.Collections.Generic.List[string]
     $bytes = [int64]0
+    $copyBuf = New-Object byte[] $script:HUAbCopyBuffer   # ein Kopierpuffer fuer alle Dateien dieses Laufs
     # Fortschritt fuer die Oberflaeche (synchronisierte Hashtable aus dem UI-Thread)
     $prog = { param($ph, $d) if ($null -ne $Progress) { $Progress['Phase'] = $ph; $Progress['Done'] = $d; $Progress['Total'] = $Sources.Count } }
     & $prog 'Dateien' 0
@@ -510,7 +514,7 @@ function New-HUAppBackup {
                     $lw = $null; try { $lw = [IO.File]::GetLastWriteTime($s.Path) } catch { }
                     $e = $zip.CreateEntry($s.Name, [IO.Compression.CompressionLevel]::Optimal)
                     if ($lw) { try { $e.LastWriteTime = $lw } catch { } }
-                    $w = $e.Open(); try { $cp = Copy-HUAbStreamHashed -Source $in -Target $w } finally { $w.Dispose() }
+                    $w = $e.Open(); try { $cp = Copy-HUAbStreamHashed -Source $in -Target $w -Buffer $copyBuf } finally { $w.Dispose() }
                 } finally { $in.Dispose() }
                 $man.Add([pscustomobject]@{ Name = $s.Name; Size = $cp.Size; Sha256 = $cp.Sha256; Changed = $(if ($lw) { $lw.ToString('s') } else { '' }) })
                 $bytes += $cp.Size

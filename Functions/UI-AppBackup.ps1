@@ -57,6 +57,8 @@ function Set-HUAbOutcome([switch]$Ok, [string]$Text, [datetime]$When = (Get-Date
         Set-HUStateValue 'appBackupError' ''
         Set-HUStateValue 'appBackupErrorTime' ''
     } else {
+        # ohne Text (z. B. Auftrag ohne Ergebnis) trotzdem als Fehler sichtbar
+        if (-not "$Text".Trim()) { $Text = 'unbekannter Fehler (kein Ergebnis)' }
         # Text aus aelteren Versionen ("FEHLER: ...") nicht als Erfolgstext stehen lassen
         if ("$(Get-HUStateValue 'appBackupResult' '')" -like 'FEHLER*' -or "$(Get-HUStateValue 'appBackupResult' '')" -like 'Automatik:*') { Set-HUStateValue 'appBackupResult' '' }
         Set-HUStateValue 'appBackupError' $Text

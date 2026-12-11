@@ -143,11 +143,15 @@ Describe 'App-Sicherung 2.6.30: blockweise kopieren, Format unveraendert' {
             param($d)
             $src = New-Object IO.MemoryStream (, $d); $dst = New-Object IO.MemoryStream
             $r = Copy-HUAbStreamHashed -Source $src -Target $dst -BufferSize 4096
-            [pscustomobject]@{ R = $r; Out = $dst.ToArray(); Ref = (Get-HUAbSha256 $d) }
+            # wiederverwendeter Puffer wie im Sicherungslauf (zweimal derselbe)
+            $pb = New-Object byte[] 4096; $outs = @()
+            foreach ($k in 1, 2) { $s2 = New-Object IO.MemoryStream (, $d); $d2 = New-Object IO.MemoryStream; $r2 = Copy-HUAbStreamHashed -Source $s2 -Target $d2 -Buffer $pb; $outs += , @($r2.Sha256, [Convert]::ToBase64String($d2.ToArray())) }
+            [pscustomobject]@{ R = $r; Out = $dst.ToArray(); Ref = (Get-HUAbSha256 $d); Reuse = $outs }
         } $data
         $res.R.Size | Should -Be $data.Length
         $res.R.Sha256 | Should -BeExactly $res.Ref
         [Convert]::ToBase64String($res.Out) | Should -Be ([Convert]::ToBase64String($data))
+        foreach ($o in $res.Reuse) { $o[0] | Should -BeExactly $res.Ref; $o[1] | Should -Be ([Convert]::ToBase64String($data)) }
     }
     It 'leere Datei: Groesse 0 und Pruefsumme der leeren Eingabe' {
         $mod = Get-Module HU.AppBackup
@@ -264,5 +268,59 @@ Describe 'App-Sicherung 2.6.30: Anzeige Letzte Sicherung' {
         $fn | Should -Match 'Save-HUUIState'
         $script:UiText | Should -Match 'Set-HUAbOutcome -Ok -Text'
         $script:UiText | Should -Match 'Set-HUAbOutcome -Text "\$err"'
+    }
+    It 'Fehlschlag ohne Text bleibt als Fehler sichtbar' {
+        Set-HUAbOutcome -Ok -Text 'ok, 1 Dateien (0 MB)' -When (Get-Date '2026-12-11T00:09:41')
+        Set-HUAbOutcome -Text '' -When (Get-Date '2026-12-11T07:00:00')
+        $i = Get-HUAbStatusInfo
+        $i.HasError | Should -BeTrue
+        $i.Error | Should -Match 'unbekannter Fehler'
+        $i.Last | Should -Be '11.12.2026 00:09'
+    }
+    Context 'Anzeigen im Reiter und in der Kopfzeile (Stellvertreter statt Fenster)' {
+        BeforeAll {
+            function Get-HUBrush([string]$Color, [string]$Role) { return $Color }
+            function Test-HUJobRunning([string]$Name) { return $false }
+            function Get-HUProp($Object, [string]$Name, $Default = $null) { if ($Object -and $Object.PSObject.Properties[$Name]) { return $Object.$Name } return $Default }
+            $script:Settings = [pscustomobject]@{ ui = [pscustomobject]@{ appBackupMode = 'taeglich' } }
+            $script:AbProg = $null
+            $script:MkCtl = { [pscustomobject]@{ Text = ''; Foreground = $null; ToolTip = $null; IsEnabled = $true; Content = '' } }
+            $script:ShowAll = {
+                $c = @{}; foreach ($n in 'txtAbPwInfo', 'btnAbPw', 'btnAbNow', 'btnAbCheck', 'btnAbRestore', 'txtAbLast') { $c[$n] = & $script:MkCtl }
+                $script:AbDlg = @{ C = $c; W = $null; Pw = $null }
+                $script:Controls = @{ txtAppBackupStatus = (& $script:MkCtl) }
+                Set-StrictMode -Version 1
+                try { Update-HUAbTabInfo } finally { Set-StrictMode -Off }
+                [pscustomobject]@{ Tab = $c.txtAbLast; Head = $script:Controls['txtAppBackupStatus'] }
+            }
+        }
+        AfterAll { $script:AbDlg = $null; $script:Controls = $null }
+        It 'Erfolg: eine Zeile, normale Farbe, Kopfzeile ohne Warnung' {
+            Set-HUAbOutcome -Ok -Text 'ok, 12 Dateien (3.4 MB)' -When (Get-Date '2026-12-11T00:09:41')
+            $r = & $script:ShowAll
+            $r.Tab.Text | Should -Be '11.12.2026 00:09  -  ok, 12 Dateien (3.4 MB)'
+            $r.Tab.Foreground | Should -Be '#AAAAAA'
+            $r.Head.Text | Should -Not -Match '!'
+            "$($r.Head.ToolTip)" | Should -Match 'zuletzt 11\.12\.2026 00:09 \(ok, 12 Dateien \(3\.4 MB\)\)'
+        }
+        It 'Fehler nach Erfolg: beide Zeiten im Reiter, Kopfzeile orange mit beiden Angaben' {
+            Set-HUAbOutcome -Ok -Text 'ok, 12 Dateien (3.4 MB)' -When (Get-Date '2026-12-11T00:09:41')
+            Set-HUAbOutcome -Text 'Stream was too long.' -When (Get-Date '2026-12-11T07:21:36')
+            $r = & $script:ShowAll
+            $r.Tab.Text | Should -Match '^11\.12\.2026 00:09  -  ok, 12 Dateien \(3\.4 MB\)'
+            $r.Tab.Text | Should -Match 'Fehlgeschlagen 11\.12\.2026 07:21: Stream was too long\.'
+            $r.Tab.Foreground | Should -Be '#FF9800'
+            $r.Head.Text | Should -Match '!'
+            "$($r.Head.ToolTip)" | Should -Match 'fehlgeschlagen 11\.12\.2026 07:21: Stream was too long\.'
+            "$($r.Head.ToolTip)" | Should -Match 'Letzte erfolgreiche: 11\.12\.2026 00:09 \(ok, 12 Dateien \(3\.4 MB\)\)'
+        }
+        It 'Stand aus aelteren Versionen: Fehler ohne Zeit, kein "FEHLER:" neben der alten Erfolgszeit' {
+            Set-HUStateValue 'appBackupLast' '2026-12-10T00:12:45'
+            Set-HUStateValue 'appBackupResult' 'FEHLER: Stream was too long.'
+            $r = & $script:ShowAll
+            $r.Tab.Text | Should -Not -Match 'FEHLER:'
+            $r.Tab.Text | Should -Match '^10\.12\.2026 00:12\r?\nFehlgeschlagen \(Zeitpunkt unbekannt\): Stream was too long\.$'
+            $r.Head.Text | Should -Match '!'
+        }
     }
 }
