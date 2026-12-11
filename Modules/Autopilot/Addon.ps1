@@ -1686,13 +1686,17 @@ function Start-APAusStatus([switch]$Auto) {
     $t = if ($Auto -and $script:APAusJob) { $script:APAusJob.Tenant } else { Get-APEinTenant }
     if (-not $t) { return }
     if (Test-HUJobRunning 'AP-AusStatus') { return }
-    $offen = @(Get-APAusVorgaenge $t | Where-Object { (Test-APAusOffen $_) -and "$($_.IntuneId)" -and "$($_.Intune)" -eq 'da' })
-    if (-not $offen.Count) { if (-not $Auto) { Show-HUMessage 'Keine offenen Vorgaenge mit Intune-Eintrag.' -Icon Info }; return }
+    $alleV = @(Get-APAusVorgaenge $t)
+    $offen = @($alleV | Where-Object { (Test-APAusOffen $_) -and "$($_.IntuneId)" -and "$($_.Intune)" -eq 'da' })
+    # Autopilot-Eintrag beim Entfernen nicht bestaetigt (Fehler, noch da): nachsehen, ob er inzwischen weg ist (z. B. im Portal geloescht)
+    $apPruefen = @($alleV | Where-Object { "$($_.Autopilot)" -in 'Fehler', 'noch da' -and "$($_.Seriennummer)" })
+    if (-not $offen.Count -and -not $apPruefen.Count) { if (-not $Auto) { Show-HUMessage 'Keine offenen Vorgaenge mit Intune-Eintrag.' -Icon Info }; return }
     $script:APAusStatusTenant = $t
     Set-APDot $script:Controls['apDotAus'] $true
-    $ok = Start-HUJob -Name 'AP-AusStatus' -Quiet:$Auto -Output $script:Controls['apLog'] -Vars @{ APCore = $script:APCore; APTenant = $t; APIds = [string[]]@($offen | ForEach-Object { $_.IntuneId }) } -Code {
+    $ok = Start-HUJob -Name 'AP-AusStatus' -Quiet:$Auto -Output $script:Controls['apLog'] -Vars @{ APCore = $script:APCore; APTenant = $t; APIds = [string[]]@($offen | ForEach-Object { $_.IntuneId }); APSerien = [string[]]@($apPruefen | ForEach-Object { $_.Seriennummer }) } -Code {
         . $APCore
         try { Get-APAusStatus $APTenant $Settings $APIds } catch { Write-HULog -Message "Status: $($_.Exception.Message)" -Level 'WARN' -Tenant $APTenant }
+        try { Get-APApNochDa $APTenant $Settings $APSerien } catch { Write-HULog -Message "Autopilot-Liste: $($_.Exception.Message)" -Level 'WARN' -Tenant $APTenant }
     } -OnDone {
         param($res, $errs)
         Set-APDot $script:Controls['apDotAus'] $false
@@ -1700,6 +1704,20 @@ function Start-APAusStatus([switch]$Auto) {
         $alle = @(Get-APAusVorgaenge $t)
         $jetzt = (Get-Date).ToString('yyyy-MM-dd HH:mm')
         $byId = @{}; foreach ($s in @($res | Where-Object { $_ -and $_.PSObject.Properties['APAusStat'] })) { $byId["$($s.IntuneId)"] = $s }
+        $apWeg = @{}; foreach ($s in @($res | Where-Object { $_ -and $_.PSObject.Properties['APApNoch'] -and -not $_.Da })) { $apWeg[(ConvertTo-APSerialKey $s.Seriennummer)] = $true }
+        $raus = @()
+        foreach ($v in @($alle | Where-Object { "$($_.Autopilot)" -in 'Fehler', 'noch da' -and $apWeg.ContainsKey((ConvertTo-APSerialKey $_.Seriennummer)) })) {
+            $v.Autopilot = 'entfernt'
+            # der alte Hinweis betraf das Entfernen des Autopilot-Eintrags - erledigt. Nur loeschen, wenn Wipe bzw. Zurueckziehen
+            # trotzdem angekommen ist (z. B. im Portal), sonst bleibt der Hinweis "nicht gesendet - Erneut versuchen" stehen
+            if ("$($v.Hinweis)" -match '^Autopilot' -and ("$($v.Intune)" -eq 'weg' -or "$($v.Wipe)" -notin '', 'nicht gesendet')) { $v.Hinweis = '' }
+            Add-APAusSchritt $v 'Autopilot-Eintrag' 'nicht mehr vorhanden (nachgeprueft) - entfernt'
+            $raus += $v.Seriennummer
+            Save-APAusProtokoll $t $v
+        }
+        if ($raus.Count) {
+            try { Save-APArchivDaten $t @(Set-APAusgeschieden @(Get-APArchivDaten $t) ([string[]]$raus) ((Get-Date).ToString('yyyy-MM-dd HH:mm'))) } catch { Write-APLog "Hash-Archiv: $($_.Exception.Message)" '#FFB74D' }
+        }
         $noch = 0
         foreach ($v in $alle) {
             $s = $byId["$($v.IntuneId)"]; if (-not $s) { continue }

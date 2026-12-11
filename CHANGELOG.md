@@ -1,5 +1,14 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.29 (Testversion)
+
+### 💻 Modul Autopilot 0.5.9
+- **Kein Fehler mehr, wenn das Löschen schon läuft:** Wurde ein Autopilot-Eintrag vorher im Intune-Portal gelöscht, meldete Microsoft beim Ausscheiden "Löschen läuft bereits". Die App zeigte "Fehler" und schickte keinen Wipe. Jetzt gilt der Eintrag als entfernt, der Wipe bzw. das Zurückziehen folgt.
+- **"Status prüfen" sieht auch nach dem Autopilot-Eintrag:** Steht ein Vorgang bei Autopilot auf "Fehler" oder "noch da" und ist der Eintrag inzwischen weg, steht dort "entfernt". Das Protokoll bekommt den Schritt "Autopilot-Eintrag: nicht mehr vorhanden" und wird neu geschrieben, das Eltern-Paket kann danach neu erstellt werden.
+
+### ✅ Qualität
+- **Tests:** 1572 automatische Tests, alle bestanden unter Windows PowerShell 5.1.
+
 ## v2.6.28 (Testversion)
 
 ### 📱 Fernbedienung
