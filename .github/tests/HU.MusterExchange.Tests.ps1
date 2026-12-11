@@ -11,7 +11,9 @@ BeforeAll {
     Mock -ModuleName HU.MusterExchange Write-HULog { }
     Set-HUMusterBuiltinRoot (Join-Path ([IO.Path]::GetTempPath()) 'HU-MX-keine-mitgelieferten')
     $script:Ver = '2.5.7'
-    $script:NewBase = { $b = Join-Path ([IO.Path]::GetTempPath()) ("HU-MX-" + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $b -Force | Out-Null; $b }
+    # 2.6.30: angelegte Testordner merken und am Ende wegraeumen (AfterAll unten)
+    $script:MxDirs = New-Object System.Collections.Generic.List[string]
+    $script:NewBase = { $b = Join-Path ([IO.Path]::GetTempPath()) ("HU-MX-" + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $b -Force | Out-Null; $script:MxDirs.Add($b); $b }
     $script:Set = { param($b) [pscustomobject]@{ ui = [pscustomobject]@{ backupPath = $b }; backupPath = $b; tenants = @([pscustomobject]@{ key = 'T1'; displayName = 'Schule A'; tenantId = '11111111-2222-3333-4444-555555555555'; domain = 'schule-a.at' }) } }
     $script:Ca = {
         [pscustomobject]@{ id = 'ca1'; displayName = '201 - MFA Lehrer'; state = 'enabled'; createdDateTime = '2026-01-01T00:00:00Z'
@@ -35,6 +37,8 @@ BeforeAll {
         (Save-HUMusterPackage -Settings $Set -Title 'Testpaket' -Category 'Conditional Access' -Items @($items)).Package
     }
 }
+
+AfterAll { foreach ($d in @($script:MxDirs)) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue } }
 
 Describe 'Bereinigung (067 B1)' {
     It 'CA: Benutzer, Gruppen-Kennungen, Gaeste bestimmter Tenants, Metadaten weg; Gruppen als Platzhalter' {

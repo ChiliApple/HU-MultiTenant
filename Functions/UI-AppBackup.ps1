@@ -48,14 +48,16 @@ function Get-HUAbBackupRoot {
 # ---------------------------------------------------------------- Ergebnis merken und anzeigen (2.6.30) ----------------------------------------------------------------
 # Erfolg: Zeit und Text (mit Groesse) als letzter erfolgreicher Stand, ein frueherer Fehler gilt als erledigt.
 # Fehlschlag: der letzte erfolgreiche Stand bleibt, der Fehler kommt mit SEINER Zeit dazu.
+# Warnung (Erfolg, aber zu gross fuer Pruefen/Wiederherstellen) gehoert zum letzten Erfolg: mit ihm gesetzt, beim naechsten Erfolg ohne Warnung leer.
 # Sofort in ui-state.json schreiben - sonst geht der Stand verloren, wenn die App nicht regulaer beendet wird
 # (dann war die Sicherung erstellt, die Anzeige und die Automatik kannten sie nach dem naechsten Start aber nicht).
-function Set-HUAbOutcome([switch]$Ok, [string]$Text, [datetime]$When = (Get-Date)) {
+function Set-HUAbOutcome([switch]$Ok, [string]$Text, [datetime]$When = (Get-Date), [string]$Warning = '') {
     if ($Ok) {
         Set-HUStateValue 'appBackupLast' $When.ToString('s')
         Set-HUStateValue 'appBackupResult' $Text
         Set-HUStateValue 'appBackupError' ''
         Set-HUStateValue 'appBackupErrorTime' ''
+        Set-HUStateValue 'appBackupWarning' "$Warning"
     } else {
         # ohne Text (z. B. Auftrag ohne Ergebnis) trotzdem als Fehler sichtbar
         if (-not "$Text".Trim()) { $Text = 'unbekannter Fehler (kein Ergebnis)' }
@@ -73,20 +75,22 @@ function ConvertTo-HUAbTimeText($Value) {
     try { return ([datetime]::Parse("$Value", [Globalization.CultureInfo]::InvariantCulture)).ToString('dd.MM.yyyy HH:mm') } catch { return "$Value" }
 }
 
-# Rueckgabe: @{ Last (Zeit der letzten erfolgreichen, Text); OkText; Error; ErrorTime; HasError }
+# Rueckgabe: @{ Last (Zeit der letzten erfolgreichen, Text); OkText; Error; ErrorTime; HasError; Warning (zum letzten Erfolg) }
 function Get-HUAbStatusInfo {
     $last = ConvertTo-HUAbTimeText (Get-HUStateValue 'appBackupLast' '')
     $res = "$(Get-HUStateValue 'appBackupResult' '')"
     $err = "$(Get-HUStateValue 'appBackupError' '')"
     $et = ConvertTo-HUAbTimeText (Get-HUStateValue 'appBackupErrorTime' '')
+    $warn = "$(Get-HUStateValue 'appBackupWarning' '')"
     # aeltere Versionen schrieben den Fehler in appBackupResult (ohne eigene Zeit)
     if (-not $err -and ($res -like 'FEHLER*' -or $res -like 'Automatik:*')) { $err = ($res -replace '^FEHLER:\s*', ''); $res = '' }
-    return [pscustomobject]@{ Last = $last; OkText = $res; Error = $err; ErrorTime = $et; HasError = [bool]$err }
+    return [pscustomobject]@{ Last = $last; OkText = $res; Error = $err; ErrorTime = $et; HasError = [bool]$err; Warning = $warn }
 }
 
 # Zeile "Letzte Sicherung" im Reiter Sicherung
 function Format-HUAbStatusText($Info = (Get-HUAbStatusInfo)) {
     $ok = $(if ($Info.Last) { "$($Info.Last)$(if ($Info.OkText) { "  -  $($Info.OkText)" })" } elseif ($Info.HasError) { 'noch keine erfolgreiche' } else { 'noch keine' })
+    if ($Info.Last -and $Info.PSObject.Properties['Warning'] -and "$($Info.Warning)") { $ok += "`nHinweis: laesst sich so nicht wiederherstellen (zu gross, Details im Protokoll)" }
     if (-not $Info.HasError) { return $ok }
     return "$ok`nFehlgeschlagen $(if ($Info.ErrorTime) { $Info.ErrorTime } else { '(Zeitpunkt unbekannt)' }): $($Info.Error)"
 }
@@ -194,7 +198,7 @@ function Update-HUAbMainStatus {
         $t.ToolTip = "App-Sicherung fehlgeschlagen$(if ($si.ErrorTime) { " $($si.ErrorTime)" }): $($si.Error)$(if ($lt) { "`nLetzte erfolgreiche: $lt$(if ($res) { " ($res)" })" } else { "`nNoch keine erfolgreiche App-Sicherung" })`nKlick: Einstellungen > Sicherung"
     } else {
         $t.Text = "$ic"; $t.Foreground = (Get-HUBrush '#858585' 'Fg')
-        $t.ToolTip = $(if ($lt) { "App-Sicherung: zuletzt $lt$(if ($res) { " ($res)" })`nAutomatisch: $($cfg.Mode)`nKlick: Einstellungen > Sicherung" } else { "Noch keine App-Sicherung`nKlick: Einstellungen > Sicherung" })
+        $t.ToolTip = $(if ($lt) { "App-Sicherung: zuletzt $lt$(if ($res) { " ($res)" })$(if ($si.Warning) { "`nHinweis: $($si.Warning)" })`nAutomatisch: $($cfg.Mode)`nKlick: Einstellungen > Sicherung" } else { "Noch keine App-Sicherung`nKlick: Einstellungen > Sicherung" })
     }
 }
 
@@ -218,8 +222,10 @@ function Update-HUAbTabInfo {
     if ($run) { $c.txtAbLast.Text = $run; $c.txtAbLast.Foreground = (Get-HUBrush '#87CEFA' 'Fg'); return }
     # 2.6.30: letzter erfolgreicher Stand und (falls danach gescheitert) der Fehler mit seiner eigenen Zeit
     $si = Get-HUAbStatusInfo
-    $c.txtAbLast.Foreground = $(if ($si.HasError) { (Get-HUBrush '#FF9800' 'Fg') } else { (Get-HUBrush '#AAAAAA' 'Fg') })
+    # Fehler orange, Warnung zum letzten Erfolg in Hinweisfarbe (ganzer Text im Tooltip), sonst grau
+    $c.txtAbLast.Foreground = $(if ($si.HasError) { (Get-HUBrush '#FF9800' 'Fg') } elseif ($si.Warning) { (Get-HUBrush '#FFB74D' 'Fg') } else { (Get-HUBrush '#AAAAAA' 'Fg') })
     $c.txtAbLast.Text = Format-HUAbStatusText $si
+    $c.txtAbLast.ToolTip = $(if ($si.Warning) { $si.Warning } else { $null })
 }
 
 # beim Speichern der Einstellungen (Rueckgabe: Fehlertext oder '')
@@ -302,7 +308,7 @@ function Start-HUAppBackupNow([switch]$FromDialog, [switch]$Auto) {
             Import-Module (Join-Path $AppRoot 'Core\HU.AppBackup.psm1') -Force -DisableNameChecking
             try {
                 $r = New-HUAppBackup -Sources $Src -Password $Pw -Folder $Folder -AppVersion $Ver -Keep $Keep -Modules $Mods -Large:$Large -Extra $Extra -Progress $Prog
-                [pscustomobject]@{ __Ab = $true; Ok = $true; Path = $r.Path; Files = $r.Files; Bytes = $r.Bytes; Removed = @($r.Removed); Skipped = @($r.Skipped); Error = '' }
+                [pscustomobject]@{ __Ab = $true; Ok = $true; Path = $r.Path; Files = $r.Files; Bytes = $r.Bytes; Removed = @($r.Removed); Skipped = @($r.Skipped); Warning = "$($r.Warning)"; Error = '' }
             } catch { [pscustomobject]@{ __Ab = $true; Ok = $false; Error = "$($_.Exception.Message)" } }
         } -OnDone {
             param($Result, $Errors)
@@ -312,12 +318,15 @@ function Start-HUAppBackupNow([switch]$FromDialog, [switch]$Auto) {
             if ($script:AbExtra) { foreach ($k in @($script:AbExtra.Keys)) { try { [Array]::Clear($script:AbExtra[$k], 0, $script:AbExtra[$k].Length) } catch { } }; $script:AbExtra = $null }
             if ($r -and $r.Ok) {
                 $mb = [Math]::Round($r.Bytes / 1MB, 1)
-                Set-HUAbOutcome -Ok -Text "ok, $($r.Files) Dateien ($mb MB)$(if ($auto) { ', automatisch' })"
+                $warn = $(if ($r.PSObject.Properties['Warning']) { "$($r.Warning)" } else { '' })
+                Set-HUAbOutcome -Ok -Text "ok, $($r.Files) Dateien ($mb MB)$(if ($auto) { ', automatisch' })" -Warning $warn
                 Write-HULogOK "App-Sicherung: $(Split-Path -Leaf $r.Path) ($($r.Files) Dateien, $mb MB)$(if (@($r.Removed).Count) { " - alte entfernt: $(@($r.Removed).Count)" })"
+                # 2.6.30: erstellt, aber zu gross fuer Pruefen/Wiederherstellen - nur Hinweis, kein Abbruch, keine Rueckfrage
+                if ($warn) { Write-HULogWarn "App-Sicherung: $warn" }
                 # Dateien, die waehrend der Sicherung geloescht wurden (z. B. alte Tenant-Staende beim Aufraeumen)
                 $sk = @($r.Skipped)
                 if ($sk.Count) { Write-HULogInfo "App-Sicherung: $($sk.Count) Datei(en) uebersprungen, weil sie waehrend der Sicherung geloescht wurden (z. B. $($sk[0]))" }
-                if (-not $auto) { Show-HUMessage "Sicherung erstellt:`n$($r.Path)`n`n$($r.Files) Dateien, $mb MB." -Owner $(if ($script:AbDlg) { $script:AbDlg.W } else { $script:Window }) }
+                if (-not $auto) { Show-HUMessage "Sicherung erstellt:`n$($r.Path)`n`n$($r.Files) Dateien, $mb MB.$(if ($warn) { "`n`nHinweis: $warn" })" -Owner $(if ($script:AbDlg) { $script:AbDlg.W } else { $script:Window }) }
                 else { Show-HUToast -Title 'App-Sicherung erstellt' -Text "$($r.Files) Dateien, $mb MB - $(Split-Path -Leaf $r.Path)" -Icon Success -OnClick { Open-HUSettings -Tab 'Sicherung' } }
             } else {
                 $err = $(if ($r) { $r.Error } else { (@($Errors) -join ' ') })

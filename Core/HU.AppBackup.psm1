@@ -477,7 +477,8 @@ function New-HUAppBackup {
     <#
     .SYNOPSIS
         Sicherung schreiben: ZIP (Manifest mit SHA-256) -> verschluesseln -> .tmp -> Flush -> zuruecklesen und MAC pruefen -> umbenennen -> alte aufraeumen.
-        Rueckgabe: @{ Path; Files; Bytes; Removed; Skipped (Namen der inzwischen geloeschten Quelldateien) }.
+        Rueckgabe: @{ Path; Files; Bytes; Removed; Skipped (Namen der inzwischen geloeschten Quelldateien);
+        Warning (2.6.30: Text, wenn Pruefen/Wiederherstellen die Sicherung wegen der Grenzen ablehnen wuerde, sonst '') }.
     #>
     param([Parameter(Mandatory)][object[]]$Sources, [Parameter(Mandatory)][object]$Password, [Parameter(Mandatory)][string]$Folder,
         [Parameter(Mandatory)][string]$AppVersion, [string]$Pc = $env:COMPUTERNAME, [int]$Keep = 10, [object[]]$Modules = @(),
@@ -530,6 +531,8 @@ function New-HUAppBackup {
             }
             $mj = [Text.Encoding]::UTF8.GetBytes((([pscustomobject]@{ Format = 1; App = $AppVersion; Created = $Now.ToString('s'); Files = $man.ToArray(); Modules = @($Modules) }) | ConvertTo-Json -Depth 6))
             $e = $zip.CreateEntry('meta/manifest.json'); $w = $e.Open(); try { $w.Write($mj, 0, $mj.Length) } finally { $w.Dispose() }
+            # 2.6.30: dieselben Grenzen wie beim Oeffnen pruefen - nicht abbrechen, nur warnen
+            $warn = Get-HUAbLimitWarning -Entries $man.ToArray() -ManifestBytes $mj.Length
         } finally { $zip.Dispose() }
         [void]$zs.Seek(0, 'Begin')
         & $prog 'Verschluesseln' $Sources.Count
@@ -548,7 +551,24 @@ function New-HUAppBackup {
     } catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; throw "Sicherung nach dem Schreiben nicht lesbar - verworfen: $($_.Exception.Message)" }
     Move-Item -LiteralPath $tmp -Destination $final -Force
     $removed = @(Remove-HUAppBackupOld -Folder $Folder -Keep $Keep -Pc $Pc)
-    return [pscustomobject]@{ Path = $final; Files = $man.Count; Bytes = $bytes; Removed = $removed; Skipped = $skipped.ToArray() }
+    return [pscustomobject]@{ Path = $final; Files = $man.Count; Bytes = $bytes; Removed = $removed; Skipped = $skipped.ToArray(); Warning = $warn }
+}
+
+function Get-HUAbLimitWarning {
+    <# 2.6.30: Text fuer Anwender, wenn Open-HUAppBackup diese Inhalte ablehnen wuerde (gleiche Grenzen aus $script:HUAbLimits), sonst ''.
+       Entries: @{ Name; Size } aller Eintraege; ManifestBytes zaehlt wie beim Oeffnen zur Gesamtgroesse. #>
+    param([object[]]$Entries = @(), [int64]$ManifestBytes = 0)
+    $L = $script:HUAbLimits
+    $mb = { param([int64]$b) [Math]::Round($b / 1MB, 1).ToString([Globalization.CultureInfo]::InvariantCulture) }
+    $total = [int64]$ManifestBytes; $big = $null
+    foreach ($x in @($Entries)) { $total += [int64]$x.Size; if ($null -eq $big -or [int64]$x.Size -gt [int64]$big.Size) { $big = $x } }
+    $parts = New-Object System.Collections.Generic.List[string]
+    if ($big -and [int64]$big.Size -gt $L.EntryBytes) { $parts.Add("Datei '$($big.Name)' mit $(& $mb $big.Size) MB, erlaubt $(& $mb $L.EntryBytes) MB je Datei") }
+    # beim Oeffnen zaehlt das Manifest als Eintrag mit
+    if ((@($Entries).Count + 1) -gt $L.Files) { $parts.Add("$(@($Entries).Count) Dateien, erlaubt $($L.Files)") }
+    if ($total -gt $L.TotalBytes) { $parts.Add("gesamt $(& $mb $total) MB, erlaubt $(& $mb $L.TotalBytes) MB") }
+    if (-not $parts.Count) { return '' }
+    return "Diese Sicherung ist groesser als das, was Pruefen und Wiederherstellen annehmen ($($parts -join ' / ')). Sie laesst sich so nicht wiederherstellen."
 }
 
 function Get-HUAppBackupList([string]$Folder) {

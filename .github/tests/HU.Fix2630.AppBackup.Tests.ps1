@@ -193,6 +193,47 @@ Describe 'App-Sicherung 2.6.30: Waechter' {
     }
 }
 
+Describe 'App-Sicherung 2.6.30: Warnung bei Sicherungen ueber den Grenzen von Pruefen/Wiederherstellen' {
+    BeforeAll {
+        $script:EW = & $script:MkEnv 'grenzen'
+        $script:SrcW = & $script:Sources $script:EW
+        $script:ModW = Get-Module HU.AppBackup
+        $script:OldLim = & $script:ModW { $script:HUAbLimits.Clone() }
+        $script:SetLim = { param([hashtable]$L) & $script:ModW { param($x) foreach ($k in @($x.Keys)) { $script:HUAbLimits[$k] = $x[$k] } } $L }
+        $script:NewW = { param([int]$Sec) New-HUAppBackup -Sources $script:SrcW -Password $script:Pw -Folder (Join-Path $script:EW.B 'out') -AppVersion '2.6.30' -Pc 'PC1' -Large -Iterations $script:Iter -Now ((Get-Date '2026-12-11T00:00:00').AddSeconds($Sec)) }
+    }
+    AfterEach { & $script:SetLim $script:OldLim }
+    It 'innerhalb der Grenzen: keine Warnung' {
+        $r = & $script:NewW 1
+        "$($r.Warning)" | Should -BeNullOrEmpty
+    }
+    It 'Datei ueber der Grenze je Datei: Sicherung entsteht trotzdem, Warnung nennt Datei und Groesse, Pruefen lehnt wirklich ab' {
+        & $script:SetLim @{ EntryBytes = 100000 }
+        $r = & $script:NewW 2
+        Test-Path -LiteralPath $r.Path | Should -BeTrue
+        $r.Warning | Should -Match "Datei 'backups/T1/2026/stand\.json' mit 0\.2 MB"
+        $r.Warning | Should -Match 'laesst sich so nicht wiederherstellen'
+        $r.Warning | Should -Not -Match 'gesamt'
+        $o = Open-HUAppBackup -Path $r.Path -Password $script:Pw -AppVersion '2.6.30' -AppRoot $script:EW.App -DataRoot $script:EW.Dat -BackupRoot $script:EW.Bk
+        (@($o.Errors) -join ' ') | Should -Match 'zu gross'
+    }
+    It 'gesamt ueber der Grenze: Warnung nennt die Gesamtgroesse, Pruefen lehnt wirklich ab' {
+        & $script:SetLim @{ TotalBytes = 150000 }
+        $r = & $script:NewW 3
+        $r.Warning | Should -Match 'gesamt 0\.2 MB'
+        $r.Warning | Should -Not -Match "Datei '"
+        $o = Open-HUAppBackup -Path $r.Path -Password $script:Pw -AppVersion '2.6.30' -AppRoot $script:EW.App -DataRoot $script:EW.Dat -BackupRoot $script:EW.Bk
+        (@($o.Errors) -join ' ') | Should -Match 'zu gross'
+    }
+    It 'Grenzen kommen aus derselben Quelle wie beim Oeffnen (keine zweite Zahl)' {
+        $txt = [IO.File]::ReadAllText((Join-Path $script:Root 'Core\HU.AppBackup.psm1'))
+        $fn = [regex]::Match($txt, '(?s)function Get-HUAbLimitWarning.*?\n}').Value
+        $fn | Should -Match '\$script:HUAbLimits'
+        $fn | Should -Not -Match '512MB|2GB|200000'
+        [regex]::Match($txt, '(?s)function New-HUAppBackup.*?\n}').Value | Should -Match 'Get-HUAbLimitWarning'
+    }
+}
+
 Describe 'App-Sicherung 2.6.30: Anzeige Letzte Sicherung' {
     BeforeAll {
         function Read-HUJsonFile([string]$Path) { if (Test-Path -LiteralPath $Path) { return ([IO.File]::ReadAllText($Path) | ConvertFrom-Json) } return $null }
@@ -321,6 +362,35 @@ Describe 'App-Sicherung 2.6.30: Anzeige Letzte Sicherung' {
             $r.Tab.Text | Should -Not -Match 'FEHLER:'
             $r.Tab.Text | Should -Match '^10\.12\.2026 00:12\r?\nFehlgeschlagen \(Zeitpunkt unbekannt\): Stream was too long\.$'
             $r.Head.Text | Should -Match '!'
+        }
+        It 'Erfolg mit Warnung: kurzer Zusatz in Hinweisfarbe, ganzer Text im Tooltip und in der Kopfzeile' {
+            Set-HUAbOutcome -Ok -Text 'ok, 9 Dateien (2900 MB)' -When (Get-Date '2026-12-11T00:09:41') -Warning 'Diese Sicherung ist groesser als das ... (gesamt 2900 MB).'
+            & $script:Reload
+            $r = & $script:ShowAll
+            $r.Tab.Text | Should -Match '^11\.12\.2026 00:09  -  ok, 9 Dateien \(2900 MB\)\r?\nHinweis: laesst sich so nicht wiederherstellen'
+            $r.Tab.Foreground | Should -Be '#FFB74D'
+            "$($r.Tab.ToolTip)" | Should -Match 'gesamt 2900 MB'
+            "$($r.Head.ToolTip)" | Should -Match 'Hinweis: Diese Sicherung ist groesser'
+            $r.Head.Text | Should -Not -Match '!'
+        }
+        It 'Warnung bleibt bei einem spaeteren Fehlschlag, verschwindet beim naechsten Erfolg ohne Warnung' {
+            Set-HUAbOutcome -Ok -Text 'ok, 9 Dateien (2900 MB)' -When (Get-Date '2026-12-11T00:09:41') -Warning 'zu gross'
+            Set-HUAbOutcome -Text 'Netzlaufwerk fehlt' -When (Get-Date '2026-12-11T07:00:00')
+            $r = & $script:ShowAll
+            $r.Tab.Text | Should -Match 'Hinweis: laesst sich so nicht wiederherstellen'
+            $r.Tab.Text | Should -Match 'Fehlgeschlagen 11\.12\.2026 07:00: Netzlaufwerk fehlt'
+            $r.Tab.Foreground | Should -Be '#FF9800'
+            Set-HUAbOutcome -Ok -Text 'ok, 3 Dateien (1 MB)' -When (Get-Date '2026-12-12T00:09:41')
+            & $script:Reload
+            $r = & $script:ShowAll
+            $r.Tab.Text | Should -Be '12.12.2026 00:09  -  ok, 3 Dateien (1 MB)'
+            $r.Tab.Foreground | Should -Be '#AAAAAA'
+            $r.Tab.ToolTip | Should -BeNullOrEmpty
+        }
+        It 'Ergebnis der Sicherung reicht die Warnung an Protokoll und Zustand weiter' {
+            $script:UiText | Should -Match 'Warning = "\$\(\$r\.Warning\)"'
+            $script:UiText | Should -Match 'Set-HUAbOutcome -Ok -Text .* -Warning \$warn'
+            $script:UiText | Should -Match 'if \(\$warn\) \{ Write-HULogWarn'
         }
     }
 }
