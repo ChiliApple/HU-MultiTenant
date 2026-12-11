@@ -5,6 +5,8 @@
 ### 🧹 Ausscheiden und Zurückziehen
 - **Kein Fehler mehr, wenn das Löschen schon läuft:** Wurde der Autopilot-Eintrag vorher schon gelöscht, z. B. im Intune-Portal, und ist er noch in der Liste, meldete Microsoft "Löschen läuft bereits" (400, ZtdDeviceDeletionInProgess). Die App zeigte dann "Fehler" und schickte keinen Wipe.
   - Jetzt gilt der Eintrag als entfernt. Die App wartet wie gewohnt, bis er weg ist, und schickt danach den Wipe bzw. das Zurückziehen.
+- **"Status prüfen" sieht auch nach dem Autopilot-Eintrag:** Steht ein Vorgang bei Autopilot auf "Fehler" oder "noch da", prüft die App, ob der Eintrag inzwischen weg ist. Dann steht dort "entfernt", das Protokoll bekommt den Schritt "Autopilot-Eintrag: nicht mehr vorhanden" und wird neu geschrieben.
+  - Der alte Fehlerhinweis verschwindet nur, wenn Wipe bzw. Zurückziehen trotzdem angekommen ist. Sonst bleibt er stehen, mit "Erneut versuchen" als Weg.
 
 ## v0.5.8 – 30.11.2026 (mit HU-MultiTenant 2.6.27 Test)
 

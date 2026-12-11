@@ -851,6 +851,13 @@ function Get-APAusStatus([string]$TenantKey, $Settings, [string[]]$IntuneIds) {
         }
     }
 }
+# Nachverfolgung: steht der Autopilot-Eintrag noch in der Liste? (fuer Vorgaenge mit 'Fehler' bzw. 'noch da' beim Entfernen)
+function Get-APApNochDa([string]$TenantKey, $Settings, [string[]]$Serien) {
+    $liste = @($Serien | Where-Object { $_ })
+    if (-not $liste.Count) { return }
+    $set = Get-APApSet (Get-APToken $TenantKey $Settings)
+    foreach ($s in $liste) { [pscustomobject]@{ APApNoch = $true; Seriennummer = "$s"; Da = $set.ContainsKey((ConvertTo-APSerial "$s")) } }
+}
 function Remove-APIntuneGeraete([string]$TenantKey, $Settings, [string[]]$IntuneIds) {
     $tok = Get-APToken $TenantKey $Settings
     foreach ($id in @($IntuneIds | Where-Object { $_ })) {

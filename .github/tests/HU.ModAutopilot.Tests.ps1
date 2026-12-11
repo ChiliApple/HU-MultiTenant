@@ -462,3 +462,19 @@ Describe 'Ausscheiden: Loeschen laeuft schon' {
         Test-APLoeschenLaeuft $null | Should -BeFalse
     }
 }
+
+Describe 'Status pruefen: Autopilot-Eintrag nachsehen' {
+    BeforeAll {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Autopilot.Core.ps1'), [ref]$null, [ref]$null)
+        foreach ($n in 'Get-APApNochDa', 'ConvertTo-APSerial') { . ([scriptblock]::Create(($ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)).Extent.Text)) }
+        function Get-APToken { 'tok' }
+        function Get-APApSet { @{ 'NOCHDA1' = 'id-1' } }
+    }
+    It 'meldet je Seriennummer, ob sie noch in der Autopilot-Liste steht' {
+        $r = @(Get-APApNochDa 'T' $null @('nochda1', 'WEG 2', ''))
+        $r.Count | Should -Be 2
+        ($r | Where-Object { $_.Seriennummer -eq 'nochda1' }).Da | Should -BeTrue
+        ($r | Where-Object { $_.Seriennummer -eq 'WEG 2' }).Da | Should -BeFalse
+        @(Get-APApNochDa 'T' $null @()).Count | Should -Be 0
+    }
+}
