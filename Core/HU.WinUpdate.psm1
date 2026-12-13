@@ -616,6 +616,13 @@ function ConvertTo-HUWuName([string]$Name) {
     return $n
 }
 
+# Beschreibung bereinigen: Steuerzeichen ausser Zeilenumbruch weg, Raender weg, hoechstens 1000 Zeichen
+function ConvertTo-HUWuDescription([string]$Text) {
+    $d = ([regex]::Replace("$Text", '[\p{Cf}]|[^\P{Cc}\r\n]', ' ')).Trim()
+    if ($d.Length -gt 1000) { $d = $d.Substring(0, 1000) }
+    return $d
+}
+
 # Arten, die sich umbenennen lassen (App und Zusatzmodule fragen hier nach).
 # Qualitaets-Update (Hotpatch-Richtlinie) fehlt: dort ist das Aendern des Namens nicht erprobt.
 $script:HUWuRenameArts = @('Update-Ring', 'Feature-Update', 'Treiber-Update', 'Expedite')
@@ -625,11 +632,12 @@ function Get-HUWuRenameArts { return @($script:HUWuRenameArts) }
 # Gibt es den neuen Namen bei derselben Art in diesem Tenant schon (frisch aus Intune, ohne Gross/Klein), wird abgelehnt:
 # gleichnamige Eintraege stehen in der Anzeige in einer Zeile - Zuweisen, Speichern und Loeschen traefen dann beide.
 # Aendert sich nur die Gross-/Kleinschreibung, ist es derselbe Eintrag und erlaubt.
-# Rueckgabe: Pfad der Sicherung, '' = hiess schon so. -Info (Hashtable) bekommt: Alt, Neu.
+# Mit -Description wird auch die Beschreibung gesetzt (leer = Beschreibung entfernen); ohne den Parameter bleibt sie, wie sie ist.
+# Rueckgabe: Pfad der Sicherung, '' = nichts zu aendern. -Info (Hashtable) bekommt: Alt, Neu, Beschreibung ($true = wird geaendert).
 function Rename-HUWuProfile {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$TenantKey, [Parameter(Mandatory)]$Settings, [Parameter(Mandatory)][string]$Art, [Parameter(Mandatory)][string]$Id,
-        [Parameter(Mandatory)][AllowEmptyString()][string]$NewName, [string]$BackupRoot = '', [hashtable]$Info = $null)
+        [Parameter(Mandatory)][AllowEmptyString()][string]$NewName, [AllowEmptyString()][string]$Description = '', [string]$BackupRoot = '', [hashtable]$Info = $null)
     $e = Get-HUWuEpInfo $Art; Assert-HUWuId $Id
     if ($script:HUWuRenameArts -notcontains $Art) { throw "$Art laesst sich hier nicht umbenennen" }
     $neu = ConvertTo-HUWuName $NewName
@@ -637,13 +645,21 @@ function Rename-HUWuProfile {
     $cur = Invoke-HUIntuneGraph -TenantKey $TenantKey -Settings $Settings -Endpoint "$($e.Ep)/$Id"
     if (-not $cur -or -not $cur.PSObject.Properties['displayName']) { throw "'$Id' nicht lesbar - nichts geaendert" }
     $alt = "$($cur.displayName)"
-    if ($Info) { $Info['Alt'] = $alt; $Info['Neu'] = $neu }
-    if ([string]::Equals($alt, $neu, [StringComparison]::Ordinal)) { return '' }
-    if (-not [string]::Equals($alt, $neu, [StringComparison]::OrdinalIgnoreCase)) {
+    $ch = @{}
+    if (-not [string]::Equals($alt, $neu, [StringComparison]::Ordinal)) { $ch['displayName'] = $neu }
+    $descNew = $false
+    if ($PSBoundParameters.ContainsKey('Description')) {
+        $d = ConvertTo-HUWuDescription $Description
+        # fehlende und leere Beschreibung gelten als gleich
+        if (-not [string]::Equals("$($cur.PSObject.Properties['description'] | ForEach-Object { $_.Value })", $d, [StringComparison]::Ordinal)) { $ch['description'] = $d; $descNew = $true }
+    }
+    if ($Info) { $Info['Alt'] = $alt; $Info['Neu'] = $neu; $Info['Beschreibung'] = $descNew }
+    if (-not $ch.Count) { return '' }
+    if ($ch.ContainsKey('displayName') -and -not [string]::Equals($alt, $neu, [StringComparison]::OrdinalIgnoreCase)) {
         $have = @(Get-HUWuExistingNames -TenantKey $TenantKey -Settings $Settings -Art $Art)
         if (@($have | Where-Object { [string]::Equals("$_", $neu, [StringComparison]::OrdinalIgnoreCase) }).Count) { throw "$Art '$neu' gibt es in diesem Tenant schon - nicht umbenannt (zwei gleichnamige Eintraege lassen sich nicht getrennt bearbeiten)" }
     }
-    return (Set-HUWuSettings -TenantKey $TenantKey -Settings $Settings -Art $Art -Id $Id -Changes @{ displayName = $neu } -BackupRoot $BackupRoot)
+    return (Set-HUWuSettings -TenantKey $TenantKey -Settings $Settings -Art $Art -Id $Id -Changes $ch -BackupRoot $BackupRoot)
 }
 
 # Ring: Pause setzen/aufheben (What quality|feature, Action pause|resume|extend)
@@ -1048,7 +1064,7 @@ function Get-HUWuPolicyGroups([object[]]$Inventories, [hashtable]$TenantNames = 
     }
 }
 
-Export-ModuleMember -Function Add-HUWuCrossHints, Get-HUWuReportErrorText, Get-HUWuSummaryReportName, Get-HUWuDeviceStateSelect, ConvertFrom-HUWuReportJson, Get-HUWuReport, Read-HUWuReportZip, Get-HUWuTargetBuild, Set-HUWuProgress, ConvertTo-HUWuProgressRow, Get-HUWuProgressSorted, ConvertTo-HUWuTimeText, New-HUWuActiveHours, Get-HUWuVersionTokens, ConvertTo-HUWuName, Get-HUWuRenameArts, Rename-HUWuProfile, Get-HUWuExistingNames, Get-HUWuRange, Assert-HUWuId, Get-HUWuActiveHoursHint, ConvertTo-HUWuCleanValue, ConvertTo-HUWuExportBody, New-HUWuExportDoc, Read-HUWuExportFile, New-HUWuFromBody, New-HUWuRing, New-HUWuRingBody, New-HUWuDriverProfile, Get-HUWuEpInfo, Save-HUWuBefore, ConvertTo-HUWuTarget, Get-HUWuTargetKey, Set-HUWuAssignment, Set-HUWuSettings, Set-HUWuRingPause,
+Export-ModuleMember -Function Add-HUWuCrossHints, ConvertTo-HUWuDescription, Get-HUWuReportErrorText, Get-HUWuSummaryReportName, Get-HUWuDeviceStateSelect, ConvertFrom-HUWuReportJson, Get-HUWuReport, Read-HUWuReportZip, Get-HUWuTargetBuild, Set-HUWuProgress, ConvertTo-HUWuProgressRow, Get-HUWuProgressSorted, ConvertTo-HUWuTimeText, New-HUWuActiveHours, Get-HUWuVersionTokens, ConvertTo-HUWuName, Get-HUWuRenameArts, Rename-HUWuProfile, Get-HUWuExistingNames, Get-HUWuRange, Assert-HUWuId, Get-HUWuActiveHoursHint, ConvertTo-HUWuCleanValue, ConvertTo-HUWuExportBody, New-HUWuExportDoc, Read-HUWuExportFile, New-HUWuFromBody, New-HUWuRing, New-HUWuRingBody, New-HUWuDriverProfile, Get-HUWuEpInfo, Save-HUWuBefore, ConvertTo-HUWuTarget, Get-HUWuTargetKey, Set-HUWuAssignment, Set-HUWuSettings, Set-HUWuRingPause,
     Get-HUWuCatalogChoices, New-HUWuFeatureProfile, Remove-HUWuProfile, Get-HUWuAssignmentsFresh, ConvertTo-HUWuRollout, New-HUWuExpedite, Invoke-HUWuDriverAction, Get-HUWuPolicyGroups,
     ConvertTo-HUWuJoinText, ConvertTo-HUWuDriverRow, Get-HUWuDriverMatrix, Get-HUWuBuildInfo, ConvertFrom-HUWuCatalog, Get-HUWuPatchState, Get-HUWuMissingCount, Get-HUWuLatestText, Get-HUWuInventory,
     ConvertTo-HUWuPolicyRow, Get-HUWuMatrix, Get-HUWuSummary, Get-HUWuAssignText

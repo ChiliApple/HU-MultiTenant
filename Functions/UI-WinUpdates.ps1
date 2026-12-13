@@ -635,8 +635,11 @@ function Start-HUWuJob([string]$Op, [object[]]$Work, [hashtable]$P, [string]$Wha
                         }
                         'rename' {
                             $inf = @{}
-                            $f = Rename-HUWuProfile -TenantKey $tk -Settings $Settings -Art $x.Art -Id $x.Id -NewName "$($P.NewName)" -Info $inf
-                            $msg = $(if ($f) { "'$($inf.Alt)' [$($x.Art), $($x.Id)]: umbenannt in '$($inf.Neu)' (vorher: $f)" } else { "'$($inf.Neu)' [$($x.Art), $($x.Id)]: heisst schon so - unveraendert" })
+                            $ra = @{ TenantKey = $tk; Settings = $Settings; Art = $x.Art; Id = $x.Id; NewName = "$($P.NewName)"; Info = $inf }
+                            if ($P.ContainsKey('Desc')) { $ra['Description'] = "$($P.Desc)" }
+                            $f = Rename-HUWuProfile @ra
+                            $was = @($(if ("$($inf.Alt)" -cne "$($inf.Neu)") { "umbenannt in '$($inf.Neu)'" }), $(if ($inf.Beschreibung) { 'Beschreibung geaendert' })) | Where-Object { $_ }
+                            $msg = $(if ($f) { "'$($inf.Alt)' [$($x.Art), $($x.Id)]: $($was -join ', ') (vorher: $f)" } else { "'$($inf.Neu)' [$($x.Art), $($x.Id)]: schon so - unveraendert" })
                         }
                         'pause' { [void](Set-HUWuRingPause -TenantKey $tk -Settings $Settings -Id $x.Id -What $x.What -Action $x.Action); $msg = "$($x.Name) [Update-Ring, $($x.Id)]: $($x.What) $($x.Action)" }
                         'delete' {
@@ -927,13 +930,19 @@ function Start-HUWuRename {
     $g = Get-HUWuSelGroup; if (-not $g) { return }
     if (@(Get-HUWuRenameArts) -notcontains $g.Art) { return }
     $names = Get-HUWuTenantNames
+    $raw0 = @($g.Items)[0].Raw
+    $descAlt = ConvertTo-HUWuDescription "$(if ($raw0 -and $raw0.PSObject.Properties['description']) { $raw0.description })"
     $r = Show-HUWuFormDialog 'Umbenennen' "$($g.Art) umbenennen" "Gilt fuer: $($g.Tenants). Es aendert sich nur der Name - Zuweisungen und Einstellungen bleiben. Tipp: keine Windows-Version in den Namen schreiben, dann stimmt er auch nach der naechsten Zielversion." @(
-        @{ Key = 'Name'; Label = 'Neuer Name'; Value = "$($g.Name)"; Width = 320; Tip = 'Hoechstens 120 Zeichen' })
+        @{ Key = 'Name'; Label = 'Neuer Name'; Value = "$($g.Name)"; Width = 320; Tip = 'Hoechstens 120 Zeichen' }
+        @{ Key = 'Desc'; Label = 'Beschreibung'; Value = $descAlt; Width = 320; Optional = $true; Tip = 'Freier Text, darf leer bleiben. Angezeigt ist die Beschreibung des ersten Tenants - geaendert wird sie nur, wenn du sie hier aenderst.' })
     if (-not $r) { return }
     $neu = ConvertTo-HUWuName "$($r.Name)"
     if (-not $neu) { Show-HUMessage 'Bitte einen Namen eingeben.' -Icon Info; return }
-    # heisst in allen Tenants schon genau so (auch Gross/Klein) = nichts zu tun
-    if (-not @(@($g.Items) | Where-Object { -not [string]::Equals("$($_.Name)", $neu, [StringComparison]::Ordinal) }).Count) { Show-HUMessage 'Der Name ist unveraendert - es gibt nichts zu tun.' -Icon Info; return }
+    $descNeu = ConvertTo-HUWuDescription "$($r.Desc)"
+    $descChanged = -not [string]::Equals($descAlt, $descNeu, [StringComparison]::Ordinal)
+    # heisst in allen Tenants schon genau so (auch Gross/Klein) und die Beschreibung ist nicht angefasst = nichts zu tun
+    $nameChanged = [bool]@(@($g.Items) | Where-Object { -not [string]::Equals("$($_.Name)", $neu, [StringComparison]::Ordinal) }).Count
+    if (-not $nameChanged -and -not $descChanged) { Show-HUMessage 'Name und Beschreibung sind unveraendert - es gibt nichts zu tun.' -Icon Info; return }
     # Gibt es den Namen (gleiche Art) schon? Im selben Tenant waeren es zwei gleichnamige Eintraege in einer Zeile - gesperrt.
     $key = "$($g.Art)|$($neu.ToLower())"
     $merge = @()
@@ -945,12 +954,13 @@ function Start-HUWuRename {
         $merge = @($other | ForEach-Object { $names[$_] } | Select-Object -Unique)
     }
     $work = @(foreach ($it in @($g.Items)) { @{ Tenant = $it.Tenant; Art = $it.Art; Id = $it.Id; Name = $it.Name } })
-    $txt = "$($g.Art) umbenennen in: $($g.Tenants)`n`n  Bisher: $($g.Name)`n  Neu: $neu`n`nZuweisungen und Einstellungen bleiben unveraendert. Der bisherige Stand wird vorher gesichert (%APPDATA%\HU-MultiTenant\WinUpdates-vorher)."
+    $txt = "$($g.Art) $(if ($nameChanged) { 'umbenennen' } else { 'aendern' }) in: $($g.Tenants)`n`n$(if ($nameChanged) { "  Bisher: $($g.Name)`n  Neu: $neu`n" })$(if ($descChanged) { "  Beschreibung: $(if ($descNeu) { $descNeu } else { '(leer)' })`n" })`nZuweisungen und Einstellungen bleiben unveraendert. Der bisherige Stand wird vorher gesichert (%APPDATA%\HU-MultiTenant\WinUpdates-vorher)."
     if ($merge.Count) { $txt += "`n`nDiesen Namen gibt es schon in: $($merge -join ', '). Danach stehen die Eintraege in einer gemeinsamen Zeile." }
     if (-not (Confirm-HU -Warning $txt)) { return }
     if (Test-HUJobRunning 'WuAct') { Show-HUMessage 'Es laeuft noch eine Aenderung - bitte warten.' -Icon Info; return }
     if ($key -ne "$($g.Key)") { $script:WuSelPending = @{ Old = "$($g.Key)"; New = $key } }   # nach dem Neuladen bleibt der Eintrag markiert
-    Start-HUWuJob 'rename' $work @{ NewName = $neu } "Umbenennen in '$neu'"
+    $pp = @{ NewName = $neu }; if ($descChanged) { $pp['Desc'] = $descNeu }
+    Start-HUWuJob 'rename' $work $pp $(if ($nameChanged) { "Umbenennen in '$neu'" } else { "Beschreibung von '$neu'" })
 }
 
 function Start-HUWuDelete {
@@ -1206,6 +1216,7 @@ function Show-HUWuFormDialog([string]$Title, [string]$Head, [string]$Info, [obje
                 if ($f.Check) { $res[$f.Key] = [bool]$e.IsChecked; continue }
                 if ($f.Items) { $res[$f.Key] = "$($e.SelectedItem)"; continue }
                 $v = "$($e.Text)".Trim()
+                if (-not $v -and $f.Optional) { $res[$f.Key] = ''; continue }
                 if (-not $v) { Show-HUMessage "Bitte '$($f.Label)' ausfuellen." -Icon Info -Owner $w; return }
                 if ($f.Int) {
                     $n = 0

@@ -1,5 +1,12 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.33 (Testversion)
+
+### 🪟 WIN-Updates
+- **Beschreibung ändern:** Der Dialog "Umbenennen ..." hat jetzt auch das Feld Beschreibung. Es darf leer bleiben.
+  - Angezeigt ist die Beschreibung des ersten Tenants. Geändert wird sie nur, wenn du sie im Dialog änderst.
+  - Name und Beschreibung lassen sich auch einzeln ändern.
+
 ## v2.6.32 (Testversion)
 
 ### 🪟 WIN-Updates
