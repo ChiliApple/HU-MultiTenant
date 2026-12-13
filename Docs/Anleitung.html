@@ -337,6 +337,7 @@ powershell -NoProfile -File skills\hu-extension\tools\Test-HUExtension.ps1 -Path
   <p>Dritter Knopf oben links neben <span class="ui">Bibliothek</span> und <span class="ui">In Intune</span>. Links Tenants anhaken und eine Ansicht wählen; die Daten werden gleich gelesen und nach 15 Minuten aufgefrischt (<span class="ui">↻</span> liest sofort neu).</p>
   <ul>
     <li><b>Übersicht</b>: je Tenant und Windows-Version eine Zeile mit der Zahl der Geräte je Zustand, dazu der neueste Patch und ein Support-Hinweis (geschätzt: „abgelaufen“ = seit 75 Tagen kein Sicherheitspatch im Katalog, keine offizielle Lifecycle-Angabe). Jedes Gerät steht in genau einer Zustandsspalte, zusammen ergeben sie die Spalte <i>Geraete</i>. Eine Zeile ist orange, wenn es dort überfällige Geräte gibt, und rot bei einer Version ohne Support. Doppelklick zeigt die Geräte der Zeile.</li>
+    <li><b>Kopf Über der Tabelle</b>: je Tenant ein Block mit der Zahl der Geräte je Zustand, einem Balken mit den Anteilen, dem neuesten Sicherheitsupdate der häufigsten Version und der Frist des Tenants.</li>
     <li><b>Die Zustände</b> (der Hilfetext an Spaltenkopf, Haken und Zeile erklärt sie auch im Fenster):
       <ul>
         <li><i>Aktuell</i>: Das neueste Sicherheitsupdate der Windows-Version ist installiert.</li>

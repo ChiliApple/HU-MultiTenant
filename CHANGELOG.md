@@ -13,6 +13,9 @@
   - Die Spalten "Aktuell %" und "Im Plan %" entfallen.
   - Orange ist eine Zeile nur, wenn es dort überfällige Geräte gibt, rot bei einer Version ohne Support.
   - Doppelklick zeigt die Geräte genau dieser Zeile, also dieser Version in diesem Tenant.
+- **Kopf Über der Tabelle:** In der Übersicht und in der Geräteliste steht je Tenant ein Block mit der Zahl der Geräte je Zustand, gro und farbig.
+  - Ein Balken zeigt die Anteile.
+  - Darunter stehen das neueste Sicherheitsupdate der häufigsten Version und die Frist des Tenants mit ihrer Herkunft.
 - **Fristende sichtbar:** Die Kurzfassung links nennt das nächste Fristende ("Frist läuft 362 (bis 22.12.)"). Die Geräteliste zeigt in der Spalte "Frist" je Gerät das Fristende oder seit wie vielen Tagen die Frist um ist.
 - **Bedeutung als Hilfetext:** Was ein Zustand heißt, steht am Spaltenkopf der Übersicht, an den Haken und an jeder Zeile der Geräteliste.
 - **Haken nach Zustand:** Über der Tabelle gibt es je Zustand einen Haken. "1 Update fehlt", "ohne Sync > 30 Tage" und "Sync in 30 Tagen" entfallen, "Kein Sync" ersetzt die beiden letzten.
@@ -25,7 +28,7 @@
 - **Kein Sync:** Gemeint ist der letzte Sync mit Intune, nicht die letzte Suche nach Updates.
 
 ### ✅ Qualität
-- 37 neue Tests.
+- 38 neue Tests.
 ## v2.6.36 (Testversion)
 
 ### 🪟 WIN-Updates

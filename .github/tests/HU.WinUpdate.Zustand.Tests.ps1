@@ -262,6 +262,17 @@ Describe 'WIN-Updates Zustand: Oberflaeche' {
         ([regex]::Matches($script:Core, '\$script:HUWuStaleDays = ')).Count | Should -Be 1
         $script:Ui | Should -Not -Match 'TotalDays -gt 30'
     }
+    It 'Kopf ueber der Tabelle: Platz im Fenster, je Tenant ein Block mit Zahl, Balken und Hilfetext aus dem Kern' {
+        $script:Xaml | Should -Match '<WrapPanel DockPanel\.Dock="Top" x:Name="pnlWuHead"[^>]*Visibility="Collapsed"/>'
+        $script:Ui | Should -Match 'function Update-HUWuHead\('
+        $script:Ui | Should -Match '(?m)^    Update-HUWuHead \$invs \$names'
+        $script:Ui | Should -Match "-notin 'matrix', 'devices'"
+        $script:Ui | Should -Match '\$k\.ToolTip = "\$\(\$st\.Name\): \$\(\$st\.Tip\)"'
+        $script:Ui | Should -Match 'Get-HUBrush "\$\(\$st\.Accent\)" ''Fg'''
+        $script:Ui | Should -Match 'GridUnitType\]::Star'
+        foreach ($x in @(Get-HUWuStates)) { "$($x.Accent)" | Should -Match '^#[0-9A-F]{6}$' }
+        (@(Get-HUWuStates) | Where-Object Key -eq 'aktuell').Accent | Should -Not -Be (@(Get-HUWuStates) | Where-Object Key -eq 'ueberfaellig').Accent
+    }
     It 'keine Prozentspalten mehr in der Uebersicht' {
         $m = @(Get-HUWuMatrix @([pscustomobject]@{ Tenant = 'a'; Catalog = @{}; Devices = @([pscustomobject]@{ Version = 'W'; BuildNr = 1; Patchstand = 'aktuell' }) }))
         @($m[0].PSObject.Properties.Name | Where-Object { $_ -like '*%*' }).Count | Should -Be 0

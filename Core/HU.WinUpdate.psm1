@@ -167,17 +167,17 @@ function Test-HUWuInGrace($Info, [hashtable]$Catalog, [int]$Days, [datetime]$Now
     return [bool]($x.Missing -gt 0 -and -not $x.NoDate -and $x.Due -and $Now -le $x.Due)
 }
 
-# Die Zustaende eines Geraets in der Anzeige - die EINE Stelle fuer Reihenfolge, Namen, Hilfetexte und Farben.
+# Die Zustaende eines Geraets in der Anzeige - die EINE Stelle fuer Reihenfolge, Namen, Hilfetexte und Farben (Color = Zeile der Geraeteliste, Accent = Zahl und Balken im Kopf).
 # Jedes Geraet hat genau einen Zustand; die Zahlen einer Zeile ergeben deshalb zusammen immer die Geraetezahl.
 # Neuer Zustand: hier eintragen und in Get-HUWuStateOf zuordnen - Uebersicht, Filter, Hilfetexte und Kurzfassung lesen von hier.
 function Get-HUWuStates {
     $ae = [char]0xE4; $ue = [char]0xFC; $UE = [char]0xDC
     return @(
-        [pscustomobject]@{ Key = 'aktuell'; Name = 'Aktuell'; Color = '#E0E0E0'; Tip = "Das neueste Sicherheitsupdate der Windows-Version ist installiert." }
-        [pscustomobject]@{ Key = 'frist'; Name = "Frist l${ae}uft"; Color = '#90CAF9'; Tip = "Ein neues Sicherheitsupdate fehlt noch, die Frist daf${ue}r ist aber nicht um. Die Frist kommt aus dem Update-Ring: Aufschub + Frist + Nachfrist f${ue}r Qualit${ae}tsupdates, gerechnet ab dem Erscheinen des Updates. Das Ger${ae}t installiert von selbst, es ist nichts zu tun." }
-        [pscustomobject]@{ Key = 'ueberfaellig'; Name = "${UE}berf${ae}llig"; Color = '#EF9A9A'; Tip = "Ein Sicherheitsupdate fehlt, obwohl die Frist aus dem Update-Ring um ist, und das Ger${ae}t meldet sich bei Intune. Hier lohnt das Nachsehen: Neustart offen, Update-Fehler, zu wenig Speicher oder kein Ring zugewiesen." }
-        [pscustomobject]@{ Key = 'keinsync'; Name = 'Kein Sync'; Color = '#AAAAAA'; Tip = "Das Ger${ae}t hat sich seit ${ue}ber $($script:HUWuStaleDays) Tagen nicht bei Intune gemeldet (letzter Sync). Der Patchstand ist nur der vom letzten Sync, ein Update-Ring erreicht das Ger${ae}t erst wieder, wenn es online ist. Z${ae}hlt deshalb nicht als ${ue}berf${ae}llig." }
-        [pscustomobject]@{ Key = 'unbekannt'; Name = 'Unbekannt'; Color = '#AAAAAA'; Tip = "F${ue}r diese Windows-Version steht kein Sicherheitsupdate im Katalog von Intune (sehr neue oder sehr alte Version), der Patchstand l${ae}sst sich nicht bestimmen." }
+        [pscustomobject]@{ Key = 'aktuell'; Name = 'Aktuell'; Color = '#E0E0E0'; Accent = '#81C784'; Tip = "Das neueste Sicherheitsupdate der Windows-Version ist installiert." }
+        [pscustomobject]@{ Key = 'frist'; Name = "Frist l${ae}uft"; Color = '#90CAF9'; Accent = '#90CAF9'; Tip = "Ein neues Sicherheitsupdate fehlt noch, die Frist daf${ue}r ist aber nicht um. Die Frist kommt aus dem Update-Ring: Aufschub + Frist + Nachfrist f${ue}r Qualit${ae}tsupdates, gerechnet ab dem Erscheinen des Updates. Das Ger${ae}t installiert von selbst, es ist nichts zu tun." }
+        [pscustomobject]@{ Key = 'ueberfaellig'; Name = "${UE}berf${ae}llig"; Color = '#EF9A9A'; Accent = '#EF9A9A'; Tip = "Ein Sicherheitsupdate fehlt, obwohl die Frist aus dem Update-Ring um ist, und das Ger${ae}t meldet sich bei Intune. Hier lohnt das Nachsehen: Neustart offen, Update-Fehler, zu wenig Speicher oder kein Ring zugewiesen." }
+        [pscustomobject]@{ Key = 'keinsync'; Name = 'Kein Sync'; Color = '#AAAAAA'; Accent = '#AAAAAA'; Tip = "Das Ger${ae}t hat sich seit ${ue}ber $($script:HUWuStaleDays) Tagen nicht bei Intune gemeldet (letzter Sync). Der Patchstand ist nur der vom letzten Sync, ein Update-Ring erreicht das Ger${ae}t erst wieder, wenn es online ist. Z${ae}hlt deshalb nicht als ${ue}berf${ae}llig." }
+        [pscustomobject]@{ Key = 'unbekannt'; Name = 'Unbekannt'; Color = '#AAAAAA'; Accent = '#AAAAAA'; Tip = "F${ue}r diese Windows-Version steht kein Sicherheitsupdate im Katalog von Intune (sehr neue oder sehr alte Version), der Patchstand l${ae}sst sich nicht bestimmen." }
     )
 }
 function Get-HUWuStateName([string]$Key) { foreach ($s in @(Get-HUWuStates)) { if ($s.Key -eq $Key) { return "$($s.Name)" } }; return $Key }

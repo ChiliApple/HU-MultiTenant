@@ -1015,6 +1015,7 @@
                                     <Button x:Name="btnWuProgress" Content="Fortschritt laden" Style="{StaticResource ToolButton}" FontSize="11" Padding="8,3" Margin="10,0,6,4"
                                             ToolTip="Liest aus den Intune-Berichten der angehakten Tenants, wie weit Feature-Updates, Treiber-Richtlinien und Expedites sind (Spalte Fortschritt). Dauert je Tenant bis zu einer halben Minute. Die Berichte hinken nach."/>
                                 </WrapPanel>
+                                <WrapPanel DockPanel.Dock="Top" x:Name="pnlWuHead" Margin="0,2,0,2" Visibility="Collapsed"/>
                                 <TextBlock DockPanel.Dock="Top" x:Name="lblWuHint" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                                 <WrapPanel DockPanel.Dock="Top" x:Name="pnlWuChecks" Margin="0,0,0,6">
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
