@@ -17,6 +17,11 @@ $script:WuDevFilter = ''     # Version, auf die die Geraeteliste eingeschraenkt 
 $script:WuRows = @()
 $script:WuGroups = @{}       # Key (Art|name) -> zusammengefasster Eintrag (Ringe und Profile)
 $script:WuSelKey = ''        # markierter Eintrag in Ringe und Profile
+$script:WuSelPending = $null # Umbenennen laeuft: @{ Old; New } - die Markierung zieht mit, sobald der alte Name weg ist
+$script:WuProgress = @{}     # Tenant -> @{ Time; Sums } (Summenberichte, Spalte Fortschritt)
+$script:WuProgRows = @()     # offene Geraete eines Feature-Updates (Ansicht 'progress')
+$script:WuProgTitle = ''     # wofuer die Geraeteliste gilt
+$script:WuProgPending = $null # laufende Abfrage der Geraeteliste: @{ Title }
 $script:WuChoices = $null    # Zielversionen und beschleunigbare Updates aus dem Katalog
 $script:WuChoicesError = ''  # warum die Auswahl nicht gelesen werden konnte (074 B18)
 $script:WuLoadTries = 0      # Neustarts des Lesens ohne Ergebnis hintereinander (074 B18)
@@ -193,7 +198,7 @@ function Update-HUWuView {
                 Tip = (@("$($s.Text)") + @($i.Errors) + $warn) -join "`n" }
         })
     $loading = Test-HUJobRunning 'WuLoad'
-    Set-HUWuRunDot $loading
+    Set-HUWuRunDot ($loading -or (Test-HUJobRunning 'WuProgress'))
     $missing = @(Get-HUWuTenants | Where-Object { -not $script:WuRaw[$_] }).Count
     $c['lblWuState'].Text = $(if (-not @(Get-HUWuTenants).Count) { 'Oben Tenants anhaken.' } elseif ($loading -or $missing) { "Lese ... ($missing Tenant(s) offen)" } else {
             $t = @($script:WuRaw.Values | ForEach-Object { $_.Time } | Sort-Object)[0]; "Stand $(if ($t) { $t.ToString('HH:mm') }) - neu laden mit $([char]0x21BB)" })
@@ -203,6 +208,7 @@ function Update-HUWuView {
     $c['pnlWuDrvActions'].Visibility = $c['pnlWuDrvChecks'].Visibility
     foreach ($b in 'btnWuNewRing', 'btnWuNewFeat', 'btnWuNewDrv', 'btnWuNewExp', 'btnWuImport') { $c[$b].Visibility = $(if ($script:WuView -in 'policies', 'matrix') { 'Visible' } else { 'Collapsed' }) }
     $c['btnWuBackup'].Visibility = $(if ($script:WuView -eq 'policies') { 'Visible' } else { 'Collapsed' })
+    $c['btnWuProgress'].Visibility = $c['btnWuBackup'].Visibility
     $c['pnlWuNew'].Visibility = $(if ($script:WuView -in 'policies', 'matrix') { 'Visible' } else { 'Collapsed' })
     if (-not "$($c['txtDrvDate'].Text)") { $c['txtDrvDate'].Text = (Get-Date).ToString('dd.MM.yyyy') }
     $rows = @()
@@ -218,14 +224,32 @@ function Update-HUWuView {
             $c['lblWuTitle'].Text = 'Update-Ringe und Profile'
             $c['lblWuHint'].Text = 'Gleiche Ringe/Profile aller angehakten Tenants in einer Zeile (wie Wartung > In Intune). Eintrag markieren: unten Zuweisungen und Einstellungen. Neu anlegen, Sichern und Importieren: Knoepfe oben.'
             $script:WuGroups = @{}
+            # Fortschritt aus den Summenberichten (nur fuer Tenants, fuer die er geladen ist); die Spalte gibt es erst danach
+            $prog = [bool]@($invs | Where-Object { $script:WuProgress.ContainsKey("$($_.Tenant)") }).Count
+            foreach ($i in $invs) {
+                $sm = $null; if ($script:WuProgress.ContainsKey("$($i.Tenant)")) { $sm = $script:WuProgress["$($i.Tenant)"].Sums }
+                Set-HUWuProgress @($i.Policies) $sm @($i.Devices) $i.Catalog
+            }
+            if ($prog) {
+                $pt = @($invs | ForEach-Object { if ($script:WuProgress.ContainsKey("$($_.Tenant)")) { $script:WuProgress["$($_.Tenant)"].Time } } | Sort-Object)[0]
+                $c['lblWuHint'].Text += " Fortschritt: Stand $(if ($pt) { $pt.ToString('HH:mm') }) aus den Intune-Berichten (hinken nach). 'keine Daten' heisst nicht 0 - z. B. ohne Zuweisung oder ohne Windows-Diagnosedaten."
+            }
             $rows = @(foreach ($g in @(Get-HUWuPolicyGroups $invs $names)) {
                     $script:WuGroups[$g.Key] = $g
-                    [pscustomobject][ordered]@{ Art = $g.Art; Name = $g.Name; Tenants = $g.Tenants; Einstellung = $g.Einstellung; Pause = $g.Pause; Zuweisung = $g.Zuweisung; Hinweis = $g.Hinweis; Key = $g.Key }
+                    $o = [ordered]@{ Art = $g.Art; Name = $g.Name; Tenants = $g.Tenants; Einstellung = $g.Einstellung; Pause = $g.Pause; Zuweisung = $g.Zuweisung }
+                    if ($prog) { $o['Fortschritt'] = "$($g.Fortschritt)" }
+                    $o['Hinweis'] = $g.Hinweis; $o['Key'] = $g.Key
+                    [pscustomobject]$o
                 })
+        }
+        'progress' {
+            $c['lblWuTitle'].Text = "Offene Ger$([char]0xE4)te: $($script:WuProgTitle)"
+            $c['lblWuHint'].Text = "Laut Intune-Bericht noch offene Geraete dieses Feature-Updates - fertige Geraete nennt der Bericht nicht. 'Stand vom' ist die letzte Meldung des Geraets, der Bericht hinkt nach. 'Version jetzt' und 'Letzter Sync' kommen aus der Geraeteliste. Links eine Ansicht waehlen fuehrt zurueck."
+            $rows = @($script:WuProgRows)
         }
         'devices' {
             $c['lblWuTitle'].Text = "Ger$([char]0xE4)te$(if ($script:WuDevFilter) { ": $($script:WuDevFilter)" })"
-            $c['lblWuHint'].Text = "Patchstand: aktuell = neuestes Sicherheitsupdate des Builds, 1 Update fehlt = etwa einen Monat zurueck, veraltet = zwei oder mehr fehlen. Fehlende Updates -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { 'Ansicht links neu waehlen hebt die Einschraenkung auf.' })"
+            $c['lblWuHint'].Text = "Patchstand: aktuell = neuestes Sicherheitsupdate des Builds, 1 Update fehlt = etwa einen Monat zurueck, veraltet = zwei oder mehr fehlen. Fehlende Updates -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { "Nur diese Version - links auf 'Geraete' klicken zeigt wieder alle." })"
             $rows = @($invs | ForEach-Object { @($_.Devices) } | Where-Object { (-not $script:WuDevFilter -or $_.Version -eq $script:WuDevFilter) -and (Test-HUWuDeviceFilter $_) } |
                     ForEach-Object { [pscustomobject][ordered]@{ Tenant = $names[$_.Tenant]; Geraet = $_.Geraet; Benutzer = $_.Benutzer; Version = $_.Version; Build = $_.Build; Patchstand = (Get-HUWuPatchText $_.Patchstand); 'Fehlende Updates' = $(if ($null -ne $_.Fehlend) { [int]$_.Fehlend } else { -1 }); 'Letzter Sync' = $_.LetzterSync; Beitritt = $(if ($_.PSObject.Properties['Beitritt']) { $_.Beitritt } else { '' }); Besitz = $_.Besitz; Modell = $_.Modell } } |
                     Sort-Object @{ e = { $_.'Fehlende Updates' }; Descending = $true }, Tenant, Geraet)
@@ -245,6 +269,12 @@ function Update-HUWuView {
     $script:WuRows = $rows
     # DataTable statt PowerShell-Objekte: WPF kann dann per Klick auf den Spaltenkopf sortieren (Zahlen als Zahlen)
     $c['gridWu'].ItemsSource = (ConvertTo-HUWuDataTable $rows).DefaultView
+    # Nach dem Umbenennen: der alte Name ist weg, der neue da -> Markierung zieht mit (scheitert es, bleibt sie beim alten)
+    $sp = $script:WuSelPending
+    if ($sp -and $script:WuView -eq 'policies' -and -not $f -and $script:WuGroups.ContainsKey("$($sp.New)") -and -not $script:WuGroups.ContainsKey("$($sp.Old)")) {
+        if ($script:WuSelKey -eq "$($sp.Old)") { $script:WuSelKey = "$($sp.New)" }
+        $script:WuSelPending = $null
+    }
     # markierten Eintrag nach dem Neuaufbau wieder markieren (Ringe und Profile)
     if ($script:WuView -eq 'policies' -and $script:WuSelKey) {
         foreach ($rv in @($c['gridWu'].ItemsSource)) { if ("$($rv['Key'])" -eq $script:WuSelKey) { $c['gridWu'].SelectedItem = $rv; break } }
@@ -286,7 +316,7 @@ function Export-HUWuTable {
     foreach ($r in $rows) { foreach ($pp in @($r.PSObject.Properties)) { if ($pp.Value -is [string] -and $pp.Value -match '^\s*[=+\-@]') { $pp.Value = "'" + $pp.Value } } }
     if (-not (Get-Command Export-Excel -ErrorAction SilentlyContinue) -and (Get-Module -ListAvailable -Name ImportExcel)) { Import-Module ImportExcel -DisableNameChecking }
     $xl = [bool](Get-Command Export-Excel -ErrorAction SilentlyContinue)
-    $sheet = @{ matrix = 'Uebersicht'; policies = 'Ringe und Profile'; devices = 'Geraete'; drivers = 'Treiber' }[$script:WuView]
+    $sheet = @{ matrix = 'Uebersicht'; policies = 'Ringe und Profile'; devices = 'Geraete'; drivers = 'Treiber'; progress = 'Offene Geraete' }[$script:WuView]
     if (-not $sheet) { $sheet = 'WIN-Updates' }
     $dlg = New-Object Microsoft.Win32.SaveFileDialog
     $dlg.Filter = $(if ($xl) { 'Excel-Tabelle (*.xlsx)|*.xlsx|CSV (Excel, Semikolon)|*.csv' } else { 'CSV (Excel, Semikolon)|*.csv' })
@@ -317,6 +347,12 @@ function Register-HUWinUpdateHandlers {
             $it = $script:Controls['lstWuView'].SelectedItem
             if ($it) { $script:WuView = "$($it.Tag)"; $script:WuDevFilter = ''; Update-HUWuView }
         })
+    # Klick auf die schon markierte Ansicht loest kein SelectionChanged aus: dann die Einschraenkung auf eine Version aufheben
+    $c['lstWuView'].Add_PreviewMouseLeftButtonUp({
+            if (-not $script:WuDevFilter) { return }
+            $it = $script:Controls['lstWuView'].SelectedItem
+            if ($it -and "$($it.Tag)" -eq $script:WuView) { $script:WuDevFilter = ''; Update-HUWuView }
+        })
     $c['txtWuFilter'].Add_TextChanged({
             $script:Controls['lblWuFilterHint'].Visibility = $(if ($script:Controls['txtWuFilter'].Text) { 'Collapsed' } else { 'Visible' })
             Update-HUWuView
@@ -345,6 +381,9 @@ function Register-HUWinUpdateHandlers {
     $c['btnWuPauseQ'].Add_Click({ Start-HUWuPause 'quality' })
     $c['btnWuPauseF'].Add_Click({ Start-HUWuPause 'feature' })
     $c['btnWuResume'].Add_Click({ Start-HUWuPause 'resume' })
+    $c['btnWuProgress'].Add_Click({ Start-HUWuProgress })
+    $c['btnWuDevices'].Add_Click({ Start-HUWuProgressDevices })
+    $c['btnWuRename'].Add_Click({ Start-HUWuRename })
     $c['btnWuDelete'].Add_Click({ Start-HUWuDelete })
     $c['btnWuNewFeat'].Add_Click({ Start-HUWuNew 'feature' })
     $c['btnWuNewExp'].Add_Click({ Start-HUWuNew 'expedite' })
@@ -382,7 +421,10 @@ function Register-HUWinUpdateHandlers {
             $it = $script:Controls['gridWu'].SelectedItem
             $ver = Get-HUWuCell $it 'Version'
             if ($script:WuView -eq 'matrix' -and $ver) {
-                $script:WuView = 'devices'; $script:WuDevFilter = $ver
+                # links "Geraete" markieren (sonst bliebe "Uebersicht" markiert und ein Klick darauf taete nichts);
+                # das Markieren leert die Einschraenkung, deshalb wird sie danach gesetzt
+                $script:WuView = 'devices'; Select-HUWuView 'devices'
+                $script:WuDevFilter = $ver
                 Update-HUWuView
             }
             elseif ($script:WuView -eq 'drivers' -and (Get-HUWuCell $it 'Treiber')) {
@@ -400,6 +442,7 @@ function Register-HUWinUpdateHandlers {
                 $p = 0; [void][int]::TryParse("$pct", [ref]$p)
                 $col = $(if ("$sup" -like 'abgelaufen*') { '#EF9A9A' } elseif ($p -ge 80) { '#A5D6A7' } elseif ($p -ge 50) { '#FFE082' } else { '#FFCC80' })
             }
+            elseif ($null -ne (Get-HUWuCell $o 'Zustand')) { $zs = "$(Get-HUWuCell $o 'Zustand')"; $col = $(if ($zs -eq 'Fehler') { '#EF9A9A' } elseif ($zs -eq 'abgebrochen' -or "$(Get-HUWuCell $o 'Alarm')") { '#FFCC80' } else { '#E0E0E0' }) }
             elseif ($null -ne $ps) { $col = $(if ($ps -like 'veraltet*') { '#EF9A9A' } elseif ($ps -like '1 Update*') { '#FFCC80' } elseif ($ps -eq 'unbekannt') { '#AAAAAA' } else { '#E0E0E0' }) }
             elseif ($hi) { $col = '#FFCC80' }
             elseif ($tr -and "$(Get-HUWuCell $o 'Status')" -match 'pruefen') { $col = '#FFCC80' }
@@ -455,6 +498,20 @@ function Show-HUWuDetail {
             $cb.IsChecked = ((& $rv 'skipChecksBeforeRestart') -eq 'True'); $cb.Margin = [System.Windows.Thickness]::new(0, 6, 12, 4)
             $cb.ToolTip = 'An = Neustart auch bei Akku unter 40 %, Praesentation usw. Fuer 1:1-Notebooks aus lassen.'
             $script:WuSetCtl['skip'] = $cb; [void]$p.Children.Add($cb)
+            # Aktive Zeit nur, wenn der Ring "aktive Stunden" nutzt (ein Ring mit festem Installationstermin hat keine)
+            $is = $null; if ($raw -and $raw.PSObject.Properties['installationSchedule']) { $is = $raw.installationSchedule }
+            if ($is -and $is.PSObject.Properties['activeHoursStart']) {
+                Add-HUWuField 'ahs' 'Aktive Zeit von' (ConvertTo-HUWuTimeText "$($is.activeHoursStart)") 50 'HH:mm - in dieser Zeit kein automatischer Neustart. Windows rechnet in vollen Stunden, hoechstens 18 Stunden.'
+                Add-HUWuField 'ahe' 'bis' (ConvertTo-HUWuTimeText "$($is.activeHoursEnd)") 50 'HH:mm'
+            }
+            foreach ($x in @(
+                    @{ Key = 'up'; Text = 'Benutzer duerfen Updates pausieren'; On = ((& $rv 'userPauseAccess') -eq 'enabled'); Tip = 'An = der Nutzer kann Updates in den Einstellungen selbst pausieren (bis 35 Tage)' }
+                    @{ Key = 'w11'; Text = 'Windows 10 auf Windows 11 heben (wenn geeignet)'; On = ((& $rv 'allowWindows11Upgrade') -eq 'True'); Tip = 'Aus = Windows 10 bleibt Windows 10, bis ein Feature-Update-Profil etwas anderes vorgibt' })) {
+                $cb = New-Object System.Windows.Controls.CheckBox
+                $cb.Content = $x.Text; $cb.Style = $script:Window.FindResource('DarkCheckBox'); $cb.IsChecked = [bool]$x.On
+                $cb.Margin = [System.Windows.Thickness]::new(0, 6, 12, 4); $cb.ToolTip = $x.Tip
+                $script:WuSetCtl[$x.Key] = $cb; [void]$p.Children.Add($cb)
+            }
         }
         'Feature-Update' {
             $vers = @(@($script:WuChoices.Features | ForEach-Object { $_.Version }) + @(& $rv 'featureUpdateVersion') | Where-Object { $_ } | Select-Object -Unique)
@@ -466,6 +523,11 @@ function Show-HUWuDetail {
             Add-HUWuField 'start' 'ab' $(if ($s1) { $s1.ToString('dd.MM.yyyy') } else { '' }) 80 'TT.MM.JJJJ (gestaffelt: mindestens 2 Tage in der Zukunft)'
             Add-HUWuField 'end' 'bis' $(if ($s2) { $s2.ToString('dd.MM.yyyy') } else { '' }) 80 'TT.MM.JJJJ - letzte Gruppe'
             Add-HUWuField 'int' 'Abstand (Tage)' $iv 40 'Tage zwischen den Gruppen. Jede Gruppe hat mindestens 100 Geraete - bei weniger Geraeten gibt es nur eine Gruppe (Microsoft)'
+            $cb = New-Object System.Windows.Controls.CheckBox
+            $cb.Content = 'Nicht geeignete Windows-10-Geraete auf das neueste Windows 10 bringen'; $cb.Style = $script:Window.FindResource('DarkCheckBox')
+            $cb.IsChecked = ((& $rv 'installLatestWindows10OnWindows11IneligibleDevice') -eq 'True'); $cb.Margin = [System.Windows.Thickness]::new(0, 6, 12, 4)
+            $cb.ToolTip = 'Gilt nur bei einer Windows-11-Zielversion: Geraete, die Windows 11 nicht koennen, bekommen dann das neueste Windows 10 statt nichts'
+            $script:WuSetCtl['w10'] = $cb; [void]$p.Children.Add($cb)
         }
         'Treiber-Update' {
             Add-HUWuCombo 'appr' 'Freigabe' @('manuell', 'automatisch') $(if ((& $rv 'approvalType') -eq 'automatic') { 'automatisch' } else { 'manuell' }) 120
@@ -482,6 +544,8 @@ function Show-HUWuDetail {
     }
     $c['btnWuSave'].Visibility = $(if ($g.Art -in 'Update-Ring', 'Feature-Update', 'Treiber-Update') { 'Visible' } else { 'Collapsed' })
     foreach ($b in 'btnWuPauseQ', 'btnWuPauseF', 'btnWuResume') { $c[$b].Visibility = $(if ($ring) { 'Visible' } else { 'Collapsed' }) }
+    $c['btnWuDevices'].Visibility = $(if ($g.Art -eq 'Feature-Update') { 'Visible' } else { 'Collapsed' })
+    $c['btnWuRename'].Visibility = $(if (@(Get-HUWuRenameArts) -contains $g.Art) { 'Visible' } else { 'Collapsed' })
     $c['btnWuDelete'].Visibility = $(if ($g.Art -in 'Feature-Update', 'Expedite', 'Treiber-Update', 'Update-Ring') { 'Visible' } else { 'Collapsed' })
     $c['btnWuDelete'].ToolTip = $(if ($g.Art -eq 'Update-Ring') { 'Update-Ring in allen genannten Tenants loeschen (mit Rueckfrage) - nur wenn er nicht zugewiesen ist' } else { 'Profil in allen genannten Tenants loeschen (mit Rueckfrage, Stand wird vorher gesichert)' })
     # Alle Geraete / Alle Benutzer nur bei Ringen (Profile: nur Geraetegruppen)
@@ -568,6 +632,11 @@ function Start-HUWuJob([string]$Op, [object[]]$Work, [hashtable]$P, [string]$Wha
                             # 074 B17: was gesetzt werden sollte, steht im Protokoll (gesendet wird je Tenant nur, was dort anders war)
                             $soll = (@($P.Changes.Keys | Sort-Object | ForEach-Object { "$_=$(ConvertTo-Json -InputObject $P.Changes[$_] -Compress -Depth 5)" }) -join ', ')
                             $msg = $(if ($f) { "$($x.Name) [$($x.Art), $($x.Id)]: gespeichert - $soll (vorher: $f)" } else { "$($x.Name) [$($x.Art), $($x.Id)]: schon so eingestellt - unveraendert ($soll)" })
+                        }
+                        'rename' {
+                            $inf = @{}
+                            $f = Rename-HUWuProfile -TenantKey $tk -Settings $Settings -Art $x.Art -Id $x.Id -NewName "$($P.NewName)" -Info $inf
+                            $msg = $(if ($f) { "'$($inf.Alt)' [$($x.Art), $($x.Id)]: umbenannt in '$($inf.Neu)' (vorher: $f)" } else { "'$($inf.Neu)' [$($x.Art), $($x.Id)]: heisst schon so - unveraendert" })
                         }
                         'pause' { [void](Set-HUWuRingPause -TenantKey $tk -Settings $Settings -Id $x.Id -What $x.What -Action $x.Action); $msg = "$($x.Name) [Update-Ring, $($x.Id)]: $($x.What) $($x.Action)" }
                         'delete' {
@@ -677,6 +746,28 @@ function Start-HUWuSave {
             foreach ($k in 'qualityUpdatesDeferralPeriodInDays', 'featureUpdatesDeferralPeriodInDays') { if ($null -eq $ch[$k]) { $ch.Remove($k) } }
             $ch['skipChecksBeforeRestart'] = [bool]$script:WuSetCtl['skip'].IsChecked
             $txt += "  Neustart-Pruefung ueberspringen: $(if ($ch['skipChecksBeforeRestart']) { 'ja' } else { 'nein' })"
+            # Die folgenden Felder kommen nur in die Aenderung, wenn sie gegenueber der Anzeige anders sind
+            # (ein nicht angefasstes "nicht konfiguriert" bleibt so; die aktive Zeit wird als Text verglichen).
+            $shownRing = @($g.Items)[0].Raw
+            $sv = { param($n) if ($shownRing -and $shownRing.PSObject.Properties[$n]) { $shownRing.$n } else { $null } }
+            if ($script:WuSetCtl.ContainsKey('ahs') -and $script:WuSetCtl.ContainsKey('ahe')) {
+                $as = ConvertTo-HUWuTimeText "$($script:WuSetCtl['ahs'].Text)"; $ae = ConvertTo-HUWuTimeText "$($script:WuSetCtl['ahe'].Text)"
+                if (-not $as -or -not $ae) { Show-HUMessage 'Aktive Zeit: bitte von und bis als HH:mm eingeben, z. B. 07:00.' -Icon Warning; return }
+                if ($as -eq $ae) { Show-HUMessage 'Aktive Zeit: von und bis duerfen nicht gleich sein.' -Icon Warning; return }
+                $is0 = & $sv 'installationSchedule'
+                if ($as -ne (ConvertTo-HUWuTimeText "$($is0.activeHoursStart)") -or $ae -ne (ConvertTo-HUWuTimeText "$($is0.activeHoursEnd)")) {
+                    $ch['installationSchedule'] = (New-HUWuActiveHours $as $ae); $txt += "  Aktive Zeit: $as-$ae"
+                    $ah = Get-HUWuActiveHoursHint $as $ae; if ($ah) { $txt += "  ACHTUNG aktive Zeit: $ah" }
+                }
+            }
+            if ($script:WuSetCtl.ContainsKey('up')) {
+                $on = [bool]$script:WuSetCtl['up'].IsChecked
+                if ($on -ne ("$(& $sv 'userPauseAccess')" -eq 'enabled')) { $ch['userPauseAccess'] = $(if ($on) { 'enabled' } else { 'disabled' }); $txt += "  Benutzer duerfen pausieren: $(if ($on) { 'ja' } else { 'nein' })" }
+            }
+            if ($script:WuSetCtl.ContainsKey('w11')) {
+                $on = [bool]$script:WuSetCtl['w11'].IsChecked
+                if ($on -ne ((& $sv 'allowWindows11Upgrade') -eq $true)) { $ch['allowWindows11Upgrade'] = $on; $txt += "  Windows 10 auf Windows 11 heben: $(if ($on) { 'JA' } else { 'nein' })" }
+            }
         }
         'Feature-Update' {
             $ver = "$($script:WuSetCtl['ver'].SelectedItem)"
@@ -685,6 +776,13 @@ function Start-HUWuSave {
             $ro = Get-HUWuRolloutInput; if ($ro -eq $false) { return }
             if ($ro) { $ch['rolloutSettings'] = ConvertTo-HUWuRollout $ro; $txt += "  Verfuegbar: $($ro.Mode) ab $($ro.Start.ToString('dd.MM.yyyy'))$(if ($ro.End) { " bis $($ro.End.ToString('dd.MM.yyyy')), alle $($ro.Interval) Tage" })" }
             else { $ch['rolloutSettings'] = @{ '@odata.type' = '#microsoft.graph.windowsUpdateRolloutSettings'; offerStartDateTimeInUTC = $null; offerEndDateTimeInUTC = $null; offerIntervalInDays = $null }; $txt += '  Verfuegbar: sofort' }
+            if ($script:WuSetCtl.ContainsKey('w10')) {
+                # nur wenn gegenueber der Anzeige geaendert (fehlt der Wert im Tenant, gilt er als aus)
+                $shownFeat = @($g.Items)[0].Raw
+                $was = [bool]($shownFeat -and $shownFeat.PSObject.Properties['installLatestWindows10OnWindows11IneligibleDevice'] -and $shownFeat.installLatestWindows10OnWindows11IneligibleDevice -eq $true)
+                $on = [bool]$script:WuSetCtl['w10'].IsChecked
+                if ($on -ne $was) { $ch['installLatestWindows10OnWindows11IneligibleDevice'] = $on; $txt += "  Nicht geeignete Windows-10-Geraete auf das neueste Windows 10: $(if ($on) { 'ja' } else { 'nein' })" }
+            }
         }
         'Treiber-Update' {
             # Freigabeart nicht senden (074 B11) - nur der Aufschub ist aenderbar, und der nur bei automatischer Freigabe
@@ -744,6 +842,115 @@ function Start-HUWuPause([string]$What) {
         else { "$wt fuer '$($g.Name)' pausieren in: $($g.Tenants)?`n`nDie Pause gilt 35 Tage ab jetzt (laeuft schon eine, wird sie auf 35 Tage ab jetzt verlaengert). Danach holen die Geraete die Updates automatisch." })
     if (-not (Confirm-HU -Warning $txt)) { return }
     Start-HUWuJob 'pause' $work.ToArray() @{} "Pause: $wt"
+}
+
+# Fortschritt laden: Summenberichte der angehakten, schon gelesenen Tenants (Feature-Update, Treiber-Richtlinie, Expedite).
+# Eigener Knopf statt Teil von "Neu laden": je Bericht dauert Intune 6 bis 11 Sekunden.
+function Start-HUWuProgress {
+    $keys = @(Get-HUWuTenants | Where-Object { $script:WuRaw[$_] })
+    if (-not $keys.Count) { Show-HUMessage 'Bitte links Tenants anhaken und warten, bis die Ringe und Profile gelesen sind.' -Icon Info; return }
+    if (Test-HUJobRunning 'WuProgress') { Show-HUMessage 'Der Fortschritt wird gerade gelesen - bitte warten.' -Icon Info; return }
+    $work = @(foreach ($k in $keys) {
+            $arts = @(@($script:WuRaw[$k].Inv.Policies) | ForEach-Object { "$($_.Art)" } | Where-Object { Get-HUWuSummaryReportName $_ } | Select-Object -Unique)
+            @{ Tenant = $k; Arts = $arts }
+        })
+    Set-HUWuRunDot $true
+    $script:Controls['lblWuState'].Text = "Lese Fortschritt aus $($work.Count) Tenant(s) ..."
+    [void](Start-HUJob -Name 'WuProgress' -Quiet -Output $script:Controls['rtbRem'] -Vars @{ Work = $work } -Code {
+            foreach ($x in $Work) {
+                $tk = "$($x.Tenant)"; $sums = @{}; $bad = 0
+                foreach ($a in @($x.Arts)) {
+                    try { $sums["$a"] = @(Get-HUWuReport -TenantKey $tk -Settings $Settings -ReportName (Get-HUWuSummaryReportName "$a")) }
+                    catch { $bad++; $sums["$a"] = (Get-HUWuReportErrorText "$($_.Exception.Message)"); Write-HULog -Message "Fortschritt $a`: $($sums["$a"])" -Level 'WARN' -Tenant $tk }
+                }
+                Write-HULog -Message "Fortschritt gelesen: $(@($x.Arts).Count) Bericht(e)$(if ($bad) { ", $bad nicht lesbar" })" -Level $(if ($bad) { 'WARN' } else { 'INFO' }) -Tenant $tk
+                [pscustomobject]@{ ProgTenant = $tk; Sums = $sums }
+            }
+        } -OnDone {
+            param($Result, $Errors)
+            foreach ($r in @($Result | Where-Object { $_ -and $_.PSObject.Properties['ProgTenant'] })) { $script:WuProgress["$($r.ProgTenant)"] = @{ Time = Get-Date; Sums = $r.Sums } }
+            Update-HUWuView
+        })
+}
+
+# Offene Geraete des markierten Feature-Updates (Geraetebericht je Tenant) -> eigene Ansicht in der Tabelle
+function Start-HUWuProgressDevices {
+    $g = Get-HUWuSelGroup; if (-not $g -or $g.Art -ne 'Feature-Update') { return }
+    if (Test-HUJobRunning 'WuProgress') { Show-HUMessage 'Der Fortschritt wird gerade gelesen - bitte warten.' -Icon Info; return }
+    # die Id kommt in den Filter des Berichts: nur eine GUID wird angenommen
+    $work = @(foreach ($it in @($g.Items)) { if ("$($it.Id)" -match '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') { @{ Tenant = $it.Tenant; Id = "$($it.Id)"; Name = "$($it.Name)" } } })
+    if (-not $work.Count) { Show-HUMessage 'Dieses Profil hat keine verwendbare Kennung - bitte neu laden.' -Icon Warning; return }
+    $script:WuProgPending = @{ Title = "$($g.Name) ($($g.Tenants))" }
+    Set-HUWuRunDot $true
+    $script:Controls['lblWuState'].Text = "Lese offene Geraete aus $($work.Count) Tenant(s) ..."
+    [void](Start-HUJob -Name 'WuProgress' -Quiet -Output $script:Controls['rtbRem'] -Vars @{ Work = $work; Sel = @(Get-HUWuDeviceStateSelect) } -Code {
+            foreach ($x in $Work) {
+                $tk = "$($x.Tenant)"
+                try {
+                    $rows = @(Get-HUWuReport -TenantKey $tk -Settings $Settings -ReportName 'FeatureUpdateDeviceState' -Filter "(PolicyId eq '$($x.Id)')" -Select @($Sel))
+                    Write-HULog -Message "Offene Geraete von '$($x.Name)': $($rows.Count)" -Level 'INFO' -Tenant $tk
+                    [pscustomobject]@{ DevTenant = $tk; Name = "$($x.Name)"; Rows = $rows; Error = '' }
+                } catch {
+                    $m = Get-HUWuReportErrorText "$($_.Exception.Message)"
+                    Write-HULog -Message "Offene Geraete von '$($x.Name)': $m" -Level 'WARN' -Tenant $tk
+                    [pscustomobject]@{ DevTenant = $tk; Name = "$($x.Name)"; Rows = @(); Error = $m }
+                }
+            }
+        } -OnDone {
+            param($Result, $Errors)
+            $names = Get-HUWuTenantNames
+            $res = @($Result | Where-Object { $_ -and $_.PSObject.Properties['DevTenant'] })
+            $all = New-Object System.Collections.Generic.List[object]
+            foreach ($r in $res) {
+                $tk = "$($r.DevTenant)"; $byId = @{}
+                if ($script:WuRaw[$tk]) { foreach ($d in @($script:WuRaw[$tk].Inv.Devices)) { if ("$($d.Id)") { $byId["$($d.Id)".ToLower()] = $d } } }
+                $tn = $(if ($names.ContainsKey($tk)) { "$($names[$tk])" } else { $tk })
+                foreach ($x in @($r.Rows)) { $all.Add((ConvertTo-HUWuProgressRow $tn "$($r.Name)" $x $byId)) }
+            }
+            $title = $(if ($script:WuProgPending) { "$($script:WuProgPending.Title)" } else { '' }); $script:WuProgPending = $null
+            $bad = @($res | Where-Object { "$($_.Error)" } | ForEach-Object { "  $(if ($names.ContainsKey("$($_.DevTenant)")) { $names["$($_.DevTenant)"] } else { "$($_.DevTenant)" }): $($_.Error)" })
+            if (-not $all.Count) {
+                Update-HUWuView
+                Show-HUMessage $(if ($bad.Count) { "Der Bericht liess sich nicht lesen:`n`n$($bad -join "`n")" } else { "Der Intune-Bericht nennt fuer '$title' kein offenes Geraet.`n`nEntweder sind alle fertig, das Profil ist nicht zugewiesen, oder es liegen noch keine Daten vor (neues Profil, Windows-Diagnosedaten aus)." }) -Icon $(if ($bad.Count) { 'Warning' } else { 'Info' })
+                return
+            }
+            $script:WuProgRows = @(Get-HUWuProgressSorted $all.ToArray()); $script:WuProgTitle = $title
+            $script:WuView = 'progress'
+            $script:Controls['lstWuView'].SelectedItem = $null   # keine Ansicht markiert: jeder Klick links fuehrt zurueck
+            Update-HUWuView
+            if ($bad.Count) { Show-HUMessage "Nicht aus allen Tenants lesbar:`n`n$($bad -join "`n")" -Icon Warning }
+        })
+}
+
+# Umbenennen: ein Name fuer den markierten Eintrag in allen genannten Tenants. Zuweisungen und Einstellungen bleiben.
+function Start-HUWuRename {
+    $g = Get-HUWuSelGroup; if (-not $g) { return }
+    if (@(Get-HUWuRenameArts) -notcontains $g.Art) { return }
+    $names = Get-HUWuTenantNames
+    $r = Show-HUWuFormDialog 'Umbenennen' "$($g.Art) umbenennen" "Gilt fuer: $($g.Tenants). Es aendert sich nur der Name - Zuweisungen und Einstellungen bleiben. Tipp: keine Windows-Version in den Namen schreiben, dann stimmt er auch nach der naechsten Zielversion." @(
+        @{ Key = 'Name'; Label = 'Neuer Name'; Value = "$($g.Name)"; Width = 320; Tip = 'Hoechstens 120 Zeichen' })
+    if (-not $r) { return }
+    $neu = ConvertTo-HUWuName "$($r.Name)"
+    if (-not $neu) { Show-HUMessage 'Bitte einen Namen eingeben.' -Icon Info; return }
+    # heisst in allen Tenants schon genau so (auch Gross/Klein) = nichts zu tun
+    if (-not @(@($g.Items) | Where-Object { -not [string]::Equals("$($_.Name)", $neu, [StringComparison]::Ordinal) }).Count) { Show-HUMessage 'Der Name ist unveraendert - es gibt nichts zu tun.' -Icon Info; return }
+    # Gibt es den Namen (gleiche Art) schon? Im selben Tenant waeren es zwei gleichnamige Eintraege in einer Zeile - gesperrt.
+    $key = "$($g.Art)|$($neu.ToLower())"
+    $merge = @()
+    if ($key -ne "$($g.Key)" -and $script:WuGroups.ContainsKey($key)) {
+        $mine = @(@($g.Items) | ForEach-Object { $_.Tenant })
+        $other = @(@($script:WuGroups[$key].Items) | ForEach-Object { $_.Tenant })
+        $hit = @($other | Where-Object { $mine -contains $_ } | ForEach-Object { $names[$_] } | Select-Object -Unique)
+        if ($hit.Count) { Show-HUMessage "$($g.Art) '$neu' gibt es schon in: $($hit -join ', ').`n`nZwei gleichnamige Eintraege stehen in einer Zeile und lassen sich nicht getrennt bearbeiten. Bitte einen anderen Namen waehlen." -Icon Warning; return }
+        $merge = @($other | ForEach-Object { $names[$_] } | Select-Object -Unique)
+    }
+    $work = @(foreach ($it in @($g.Items)) { @{ Tenant = $it.Tenant; Art = $it.Art; Id = $it.Id; Name = $it.Name } })
+    $txt = "$($g.Art) umbenennen in: $($g.Tenants)`n`n  Bisher: $($g.Name)`n  Neu: $neu`n`nZuweisungen und Einstellungen bleiben unveraendert. Der bisherige Stand wird vorher gesichert (%APPDATA%\HU-MultiTenant\WinUpdates-vorher)."
+    if ($merge.Count) { $txt += "`n`nDiesen Namen gibt es schon in: $($merge -join ', '). Danach stehen die Eintraege in einer gemeinsamen Zeile." }
+    if (-not (Confirm-HU -Warning $txt)) { return }
+    if (Test-HUJobRunning 'WuAct') { Show-HUMessage 'Es laeuft noch eine Aenderung - bitte warten.' -Icon Info; return }
+    if ($key -ne "$($g.Key)") { $script:WuSelPending = @{ Old = "$($g.Key)"; New = $key } }   # nach dem Neuladen bleibt der Eintrag markiert
+    Start-HUWuJob 'rename' $work @{ NewName = $neu } "Umbenennen in '$neu'"
 }
 
 function Start-HUWuDelete {

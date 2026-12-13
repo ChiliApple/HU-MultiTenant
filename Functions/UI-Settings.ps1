@@ -97,6 +97,7 @@ $script:HUJobLabels = @{
     'RintDetail-*'      = 'Wartung in Intune (Details)'
     'WuAct'             = 'WIN-Updates (Aktion)'
     'WuLoad'            = 'WIN-Updates laden'
+    'WuProgress'        = 'WIN-Updates (Fortschritt)'
     'TeamsJob'          = 'Teams-Meldung'
     'Ana-*'             = 'Analyse'
     'Cmp-*'             = 'Tenant-Vergleich'
