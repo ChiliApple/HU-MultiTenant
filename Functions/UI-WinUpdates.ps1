@@ -249,7 +249,8 @@ function Update-HUWuHead([object[]]$Invs, [hashtable]$Names) {
     }
 }
 
-# Liste links (je Tenant Ampel und Kurzfassung) und Tabelle rechts neu aufbauenfunction Update-HUWuView {
+# Liste links (je Tenant Ampel und Kurzfassung) und Tabelle rechts neu aufbauen
+function Update-HUWuView {
     $c = $script:Controls
     if ($c['pnlWuLeft'].Visibility -ne 'Visible') { return }
     $names = Get-HUWuTenantNames
