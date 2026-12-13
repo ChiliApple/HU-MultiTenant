@@ -387,6 +387,7 @@ function Register-HUWinUpdateHandlers {
     $c['btnWuProgress'].Add_Click({ Start-HUWuProgress })
     $c['btnWuDevices'].Add_Click({ Start-HUWuProgressDevices })
     $c['btnWuRename'].Add_Click({ Start-HUWuRename })
+    $c['btnWuRestore'].Add_Click({ Start-HUWuRestore })
     $c['btnWuDelete'].Add_Click({ Start-HUWuDelete })
     $c['btnWuNewFeat'].Add_Click({ Start-HUWuNew 'feature' })
     $c['btnWuNewExp'].Add_Click({ Start-HUWuNew 'expedite' })
@@ -549,6 +550,10 @@ function Show-HUWuDetail {
     foreach ($b in 'btnWuPauseQ', 'btnWuPauseF', 'btnWuResume') { $c[$b].Visibility = $(if ($ring) { 'Visible' } else { 'Collapsed' }) }
     $c['btnWuDevices'].Visibility = $(if ($g.Art -eq 'Feature-Update') { 'Visible' } else { 'Collapsed' })
     $c['btnWuRename'].Visibility = $(if (@(Get-HUWuRenameArts) -contains $g.Art) { 'Visible' } else { 'Collapsed' })
+    # Zurueckspielen nur zeigen, wenn es fuer diesen Eintrag eine Sicherung gibt
+    $hasBak = $false
+    if (@(Get-HUWuRestoreFields $g.Art).Count) { foreach ($it0 in @($g.Items)) { if (@(Get-HUWuBeforeFiles $it0.Tenant $it0.Art $it0.Id -Max 1).Count) { $hasBak = $true; break } } }
+    $c['btnWuRestore'].Visibility = $(if ($hasBak) { 'Visible' } else { 'Collapsed' })
     $c['btnWuDelete'].Visibility = $(if ($g.Art -in 'Feature-Update', 'Expedite', 'Treiber-Update', 'Update-Ring') { 'Visible' } else { 'Collapsed' })
     $c['btnWuDelete'].ToolTip = $(if ($g.Art -eq 'Update-Ring') { 'Update-Ring in allen genannten Tenants loeschen (mit Rueckfrage) - nur wenn er nicht zugewiesen ist' } else { 'Profil in allen genannten Tenants loeschen (mit Rueckfrage, Stand wird vorher gesichert)' })
     # Alle Geraete / Alle Benutzer nur bei Ringen (Profile: nur Geraetegruppen)
@@ -643,6 +648,13 @@ function Start-HUWuJob([string]$Op, [object[]]$Work, [hashtable]$P, [string]$Wha
                             $f = Rename-HUWuProfile @ra
                             $was = @($(if ("$($inf.Alt)" -cne "$($inf.Neu)") { "umbenannt in '$($inf.Neu)'" }), $(if ($inf.Beschreibung) { 'Beschreibung geaendert' })) | Where-Object { $_ }
                             $msg = $(if ($f) { "'$($inf.Alt)' [$($x.Art), $($x.Id)]: $($was -join ', ') (vorher: $f)" } else { "'$($inf.Neu)' [$($x.Art), $($x.Id)]: schon so - unveraendert" })
+                        }
+                        'restore' {
+                            $inf = @{}
+                            $f = Restore-HUWuProfile -TenantKey $tk -Settings $Settings -Art $x.Art -Id $x.Id -File "$($P.File)" -Fields @($P.Fields) -Expect $P.Expect -Info $inf
+                            $msg = $(if ($f) { "$($x.Name) [$($x.Art), $($x.Id)]: zurueckgespielt aus $($P.File) - $(@($inf.Applied) -join '; ') (vorher: $f)" } else { "$($x.Name) [$($x.Art), $($x.Id)]: steht schon so wie in der Sicherung - unveraendert" })
+                            if (@($inf.Notes).Count) { $msg += " | ausgelassen: $(@($inf.Notes) -join '; ')" }
+                            if ($inf.Mismatch) { $msg += " - $($inf.Mismatch)"; $lvl = 'WARN' }
                         }
                         'pause' { [void](Set-HUWuRingPause -TenantKey $tk -Settings $Settings -Id $x.Id -What $x.What -Action $x.Action); $msg = "$($x.Name) [Update-Ring, $($x.Id)]: $($x.What) $($x.Action)" }
                         'delete' {
@@ -966,6 +978,52 @@ function Start-HUWuRename {
     Start-HUWuJob 'rename' $work $pp $(if ($nameChanged) { "Umbenennen in '$neu'" } else { "Beschreibung von '$neu'" })
 }
 
+# Zurueckspielen aus dem Stand vorher: Sicherung waehlen, Vorschau je Feld mit Haken, Rueckfrage, Auftrag.
+# Immer genau ein Tenant je Lauf - eine Sicherung gehoert zu einem Eintrag in einem Tenant.
+function Start-HUWuRestore {
+    $g = Get-HUWuSelGroup; if (-not $g) { return }
+    if (-not @(Get-HUWuRestoreFields $g.Art).Count) { return }
+    $names = Get-HUWuTenantNames
+    $list = @(@(foreach ($it in @($g.Items)) { foreach ($b in @(Get-HUWuBeforeFiles $it.Tenant $it.Art $it.Id)) { [pscustomobject]@{ Item = $it; B = $b; Text = "$($b.Time.ToString('dd.MM.yyyy HH:mm:ss'))  $($names[$it.Tenant])  '$($b.Name)'" } } }) |
+            Sort-Object @{ e = { $_.B.Time }; Descending = $true } | Select-Object -First 40)
+    if (-not $list.Count) { Show-HUMessage "Fuer $($g.Art) '$($g.Name)' gibt es keinen Stand vorher." -Icon Info; return }
+    # gleiche Zeilen (selbe Sekunde) unterscheidbar machen - die Auswahl kommt als Text zurueck
+    $seenT = @{}
+    foreach ($l in $list) { if ($seenT.ContainsKey($l.Text)) { $seenT[$l.Text]++; $l.Text = "$($l.Text) ($($seenT[$l.Text]))" } else { $seenT[$l.Text] = 1 } }
+    $r = Show-HUWuFormDialog 'Zurueckspielen' "$($g.Art) '$($g.Name)': Stand vorher waehlen" "Jede Zeile ist der Stand unmittelbar vor einer Aenderung: Zeitpunkt, Tenant und der Name damals. Zurueckgespielt werden nur Name, Beschreibung und Einstellungen - Zuweisungen, Staffelung und Pausen bleiben, wie sie jetzt sind. Je Lauf ein Tenant. Im naechsten Schritt siehst du je Feld, was sich aendern wuerde." @(
+        @{ Key = 'Pick'; Label = 'Stand vorher'; Items = @($list | ForEach-Object { $_.Text }); Value = $list[0].Text; Wide = $true; Tip = 'Neueste zuerst, hoechstens 40' })
+    if (-not $r) { return }
+    $sel = @($list | Where-Object { $_.Text -eq "$($r.Pick)" })[0]
+    if (-not $sel) { return }
+    $it = $sel.Item; $tn = "$($names[$it.Tenant])"
+    $bak = $null
+    try { $bak = Read-HUWuBeforeFile -TenantKey $it.Tenant -Art $it.Art -Id $it.Id -File $sel.B.File } catch { Show-HUMessage "Sicherung nicht verwendbar: $($_.Exception.Message)" -Icon Warning; return }
+    $plan = Get-HUWuRestorePlan $it.Art $bak $it.Raw
+    # lange Texte (Beschreibung) fuer die Anzeige kuerzen, einzeilig
+    $kurz = { param($t) $s = ("$t" -replace '\s+', ' '); if ($s.Length -gt 70) { $s.Substring(0, 67) + '...' } else { $s } }
+    $noteTxt = $(if (@($plan.Notes).Count) { "`n`nAusgelassen:`n  " + (@($plan.Notes) -join "`n  ") } else { '' })
+    if (-not @($plan.Rows).Count) { Show-HUMessage "Der Stand vom $($sel.B.Time.ToString('dd.MM.yyyy HH:mm')) unterscheidet sich in Name, Beschreibung und Einstellungen nicht vom Stand jetzt in $tn - es gibt nichts zurueckzuspielen.$noteTxt" -Icon Info; return }
+    $r2 = Show-HUWuFormDialog 'Zurueckspielen' "$tn - Stand vom $($sel.B.Time.ToString('dd.MM.yyyy HH:mm'))" "Angehakte Felder werden auf den Wert der Sicherung gesetzt. Haken entfernen, wenn ein Feld bleiben soll, wie es jetzt ist.$(if (@($plan.Notes).Count) { " Ausgelassen: $(@($plan.Notes) -join '; ')." })" @(
+        foreach ($row in @($plan.Rows)) { @{ Key = "$($row.Field)"; Label = ("$($row.Label): jetzt $(& $kurz $row.OldText), Sicherung $(& $kurz $row.NewText)" -replace '_', '__'); Check = $true; Value = $true } })
+    if (-not $r2) { return }
+    $rows = @($plan.Rows | Where-Object { $r2[$_.Field] })
+    if (-not $rows.Count) { Show-HUMessage 'Kein Feld angehakt - es gibt nichts zu tun.' -Icon Info; return }
+    $expect = @{}; foreach ($row in $rows) { $expect["$($row.Field)"] = @{ Old = "$($row.OldText)"; New = "$($row.NewText)" } }
+    $nameRow = @($rows | Where-Object { $_.Field -eq 'displayName' })[0]
+    if ($nameRow) {
+        # Name der Sicherung schon vergeben? Im selben Tenant waeren es zwei gleichnamige Eintraege in einer Zeile - gesperrt (der Kern prueft es frisch noch einmal).
+        $key = "$($it.Art)|$("$($nameRow.Value)".ToLower())"
+        if ($key -ne "$($g.Key)" -and $script:WuGroups.ContainsKey($key) -and @(@($script:WuGroups[$key].Items) | Where-Object { $_.Tenant -eq $it.Tenant }).Count) {
+            Show-HUMessage "$($it.Art) '$($nameRow.Value)' gibt es in $tn schon. Bitte den Haken bei Name entfernen oder den anderen Eintrag vorher umbenennen." -Icon Warning; return
+        }
+    }
+    $txt = "$($it.Art) '$($it.Name)' in $tn zurueckspielen auf den Stand vom $($sel.B.Time.ToString('dd.MM.yyyy HH:mm:ss')):`n`n" + (@($rows | ForEach-Object { "  $($_.Label): $(& $kurz $_.OldText) -> $(& $kurz $_.NewText)" }) -join "`n") + "`n`nZuweisungen, Staffelung und Pausen bleiben unveraendert. Der Stand jetzt wird vorher gesichert (%APPDATA%\HU-MultiTenant\WinUpdates-vorher). Hat sich der Eintrag in Intune inzwischen geaendert, wird nichts geschrieben."
+    if (-not (Confirm-HU -Warning $txt)) { return }
+    if (Test-HUJobRunning 'WuAct') { Show-HUMessage 'Es laeuft noch eine Aenderung - bitte warten.' -Icon Info; return }
+    if ($nameRow -and @($g.Items).Count -eq 1) { $script:WuSelPending = @{ Old = "$($g.Key)"; New = "$($it.Art)|$("$($nameRow.Value)".ToLower())" } }
+    Start-HUWuJob 'restore' @(@{ Tenant = $it.Tenant; Art = $it.Art; Id = $it.Id; Name = $it.Name }) @{ File = "$($sel.B.File)"; Fields = @($rows | ForEach-Object { "$($_.Field)" }); Expect = $expect } "Zurueckspielen von '$($it.Name)' in $tn"
+}
+
 function Start-HUWuDelete {
     $g = Get-HUWuSelGroup; if (-not $g) { return }
     # Mehrere Zeilen markiert (Strg/Umschalt): alle markierten entfernen - z. B. alte Expedites mehrerer Tenants
@@ -1194,7 +1252,8 @@ function Show-HUWuFormDialog([string]$Title, [string]$Head, [string]$Info, [obje
             [System.Windows.Controls.Grid]::SetRow($l, $row); [void]$c.grdF.Children.Add($l)
             if ($f.Items) {
                 $e = New-Object System.Windows.Controls.ComboBox
-                $e.Style = $w.FindResource('DarkComboBox'); $e.Width = 160; $e.HorizontalAlignment = 'Left'
+                $e.Style = $w.FindResource('DarkComboBox'); if ($f.Wide) { $e.HorizontalAlignment = 'Stretch' } else { $e.Width = 160; $e.HorizontalAlignment = 'Left' }
+                if ($f.Tip) { $e.ToolTip = $f.Tip }
                 foreach ($i in @($f.Items)) { [void]$e.Items.Add("$i") }
                 $e.SelectedItem = "$($f.Value)"
             } else {
