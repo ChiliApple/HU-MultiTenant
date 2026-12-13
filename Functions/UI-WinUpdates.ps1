@@ -244,7 +244,7 @@ function Update-HUWuView {
         }
         'progress' {
             $c['lblWuTitle'].Text = "Offene Ger$([char]0xE4)te: $($script:WuProgTitle)"
-            $c['lblWuHint'].Text = "Laut Intune-Bericht noch offene Geraete dieses Feature-Updates - fertige Geraete nennt der Bericht nicht. 'Stand vom' ist die letzte Meldung des Geraets, der Bericht hinkt nach. 'Version jetzt' und 'Letzter Sync' kommen aus der Geraeteliste. Links eine Ansicht waehlen fuehrt zurueck."
+            $c['lblWuHint'].Text = "Laut Intune-Bericht noch offene Geraete dieses Feature-Updates. Der Bericht hinkt nach: Geraete, die das Ziel schon haben, stehen teils noch als offen darin. 'Version jetzt' und 'Letzter Sync' kommen aus der Geraeteliste und zeigen den echten Stand, 'Stand vom' ist die letzte Meldung im Bericht. Links eine Ansicht waehlen fuehrt zurueck."
             $rows = @($script:WuProgRows)
         }
         'devices' {

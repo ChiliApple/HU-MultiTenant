@@ -6,6 +6,7 @@
 - **Beschreibung ändern:** Der Dialog "Umbenennen ..." hat jetzt auch das Feld Beschreibung. Es darf leer bleiben.
   - Angezeigt ist die Beschreibung des ersten Tenants. Geändert wird sie nur, wenn du sie im Dialog änderst.
   - Name und Beschreibung lassen sich auch einzeln ändern.
+- **Offene Geräte, Hinweis genauer:** Der Intune-Bericht hinkt nach. Geräte, die das Ziel schon haben, stehen teils noch als offen darin. Die Spalte "Version jetzt" zeigt den echten Stand.
 
 ## v2.6.32 (Testversion)
 

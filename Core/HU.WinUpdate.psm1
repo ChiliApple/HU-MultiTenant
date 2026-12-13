@@ -880,8 +880,8 @@ function Remove-HUWuProfile {
 # ============================================================================
 # Fortschritt (2.6.32): Intune-Exportberichte. Ein Leserecht genuegt (DeviceManagementConfiguration.Read.All).
 # Quelle: https://learn.microsoft.com/en-us/intune/intune-service/fundamentals/reports-export-graph-available-reports
-# Erfahrung: Der Geraetebericht eines Feature-Updates nennt nur offene Geraete und hinkt nach - wer die Zielversion
-# schon hat, steht nicht darin. "Auf Zielversion" kommt deshalb aus der Geraeteliste (Build je Geraet).
+# Erfahrung: Der Geraetebericht eines Feature-Updates hinkt nach - Geraete mit der Zielversion fehlen darin oder
+# stehen noch als offen. "Auf Zielversion" kommt deshalb aus der Geraeteliste (Build je Geraet).
 # ============================================================================
 $script:HUWuSummaryReports = @{ 'Feature-Update' = 'FeatureUpdatePolicyStatusSummary'; 'Treiber-Update' = 'DriverUpdatePolicyStatusSummary'; 'Expedite' = 'QualityUpdatePolicyStatusSummary' }
 function Get-HUWuSummaryReportName([string]$Art) { if ($script:HUWuSummaryReports.ContainsKey($Art)) { return "$($script:HUWuSummaryReports[$Art])" }; return '' }
