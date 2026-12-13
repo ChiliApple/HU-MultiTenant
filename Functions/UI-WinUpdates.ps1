@@ -472,6 +472,20 @@ function Show-HUWuDetail {
             $cb.IsChecked = ((& $rv 'skipChecksBeforeRestart') -eq 'True'); $cb.Margin = [System.Windows.Thickness]::new(0, 6, 12, 4)
             $cb.ToolTip = 'An = Neustart auch bei Akku unter 40 %, Praesentation usw. Fuer 1:1-Notebooks aus lassen.'
             $script:WuSetCtl['skip'] = $cb; [void]$p.Children.Add($cb)
+            # Aktive Zeit nur, wenn der Ring "aktive Stunden" nutzt (ein Ring mit festem Installationstermin hat keine)
+            $is = $null; if ($raw -and $raw.PSObject.Properties['installationSchedule']) { $is = $raw.installationSchedule }
+            if ($is -and $is.PSObject.Properties['activeHoursStart']) {
+                Add-HUWuField 'ahs' 'Aktive Zeit von' (ConvertTo-HUWuTimeText "$($is.activeHoursStart)") 50 'HH:mm - in dieser Zeit kein automatischer Neustart. Windows rechnet in vollen Stunden, hoechstens 18 Stunden.'
+                Add-HUWuField 'ahe' 'bis' (ConvertTo-HUWuTimeText "$($is.activeHoursEnd)") 50 'HH:mm'
+            }
+            foreach ($x in @(
+                    @{ Key = 'up'; Text = 'Benutzer duerfen Updates pausieren'; On = ((& $rv 'userPauseAccess') -eq 'enabled'); Tip = 'An = der Nutzer kann Updates in den Einstellungen selbst pausieren (bis 35 Tage)' }
+                    @{ Key = 'w11'; Text = 'Windows 10 auf Windows 11 heben (wenn geeignet)'; On = ((& $rv 'allowWindows11Upgrade') -eq 'True'); Tip = 'Aus = Windows 10 bleibt Windows 10, bis ein Feature-Update-Profil etwas anderes vorgibt' })) {
+                $cb = New-Object System.Windows.Controls.CheckBox
+                $cb.Content = $x.Text; $cb.Style = $script:Window.FindResource('DarkCheckBox'); $cb.IsChecked = [bool]$x.On
+                $cb.Margin = [System.Windows.Thickness]::new(0, 6, 12, 4); $cb.ToolTip = $x.Tip
+                $script:WuSetCtl[$x.Key] = $cb; [void]$p.Children.Add($cb)
+            }
         }
         'Feature-Update' {
             $vers = @(@($script:WuChoices.Features | ForEach-Object { $_.Version }) + @(& $rv 'featureUpdateVersion') | Where-Object { $_ } | Select-Object -Unique)
@@ -483,6 +497,11 @@ function Show-HUWuDetail {
             Add-HUWuField 'start' 'ab' $(if ($s1) { $s1.ToString('dd.MM.yyyy') } else { '' }) 80 'TT.MM.JJJJ (gestaffelt: mindestens 2 Tage in der Zukunft)'
             Add-HUWuField 'end' 'bis' $(if ($s2) { $s2.ToString('dd.MM.yyyy') } else { '' }) 80 'TT.MM.JJJJ - letzte Gruppe'
             Add-HUWuField 'int' 'Abstand (Tage)' $iv 40 'Tage zwischen den Gruppen. Jede Gruppe hat mindestens 100 Geraete - bei weniger Geraeten gibt es nur eine Gruppe (Microsoft)'
+            $cb = New-Object System.Windows.Controls.CheckBox
+            $cb.Content = 'Nicht geeignete Windows-10-Geraete auf das neueste Windows 10 bringen'; $cb.Style = $script:Window.FindResource('DarkCheckBox')
+            $cb.IsChecked = ((& $rv 'installLatestWindows10OnWindows11IneligibleDevice') -eq 'True'); $cb.Margin = [System.Windows.Thickness]::new(0, 6, 12, 4)
+            $cb.ToolTip = 'Gilt nur bei einer Windows-11-Zielversion: Geraete, die Windows 11 nicht koennen, bekommen dann das neueste Windows 10 statt nichts'
+            $script:WuSetCtl['w10'] = $cb; [void]$p.Children.Add($cb)
         }
         'Treiber-Update' {
             Add-HUWuCombo 'appr' 'Freigabe' @('manuell', 'automatisch') $(if ((& $rv 'approvalType') -eq 'automatic') { 'automatisch' } else { 'manuell' }) 120
@@ -700,6 +719,28 @@ function Start-HUWuSave {
             foreach ($k in 'qualityUpdatesDeferralPeriodInDays', 'featureUpdatesDeferralPeriodInDays') { if ($null -eq $ch[$k]) { $ch.Remove($k) } }
             $ch['skipChecksBeforeRestart'] = [bool]$script:WuSetCtl['skip'].IsChecked
             $txt += "  Neustart-Pruefung ueberspringen: $(if ($ch['skipChecksBeforeRestart']) { 'ja' } else { 'nein' })"
+            # Die folgenden Felder kommen nur in die Aenderung, wenn sie gegenueber der Anzeige anders sind
+            # (ein nicht angefasstes "nicht konfiguriert" bleibt so; die aktive Zeit wird als Text verglichen).
+            $shownRing = @($g.Items)[0].Raw
+            $sv = { param($n) if ($shownRing -and $shownRing.PSObject.Properties[$n]) { $shownRing.$n } else { $null } }
+            if ($script:WuSetCtl.ContainsKey('ahs') -and $script:WuSetCtl.ContainsKey('ahe')) {
+                $as = ConvertTo-HUWuTimeText "$($script:WuSetCtl['ahs'].Text)"; $ae = ConvertTo-HUWuTimeText "$($script:WuSetCtl['ahe'].Text)"
+                if (-not $as -or -not $ae) { Show-HUMessage 'Aktive Zeit: bitte von und bis als HH:mm eingeben, z. B. 07:00.' -Icon Warning; return }
+                if ($as -eq $ae) { Show-HUMessage 'Aktive Zeit: von und bis duerfen nicht gleich sein.' -Icon Warning; return }
+                $is0 = & $sv 'installationSchedule'
+                if ($as -ne (ConvertTo-HUWuTimeText "$($is0.activeHoursStart)") -or $ae -ne (ConvertTo-HUWuTimeText "$($is0.activeHoursEnd)")) {
+                    $ch['installationSchedule'] = (New-HUWuActiveHours $as $ae); $txt += "  Aktive Zeit: $as-$ae"
+                    $ah = Get-HUWuActiveHoursHint $as $ae; if ($ah) { $txt += "  ACHTUNG aktive Zeit: $ah" }
+                }
+            }
+            if ($script:WuSetCtl.ContainsKey('up')) {
+                $on = [bool]$script:WuSetCtl['up'].IsChecked
+                if ($on -ne ("$(& $sv 'userPauseAccess')" -eq 'enabled')) { $ch['userPauseAccess'] = $(if ($on) { 'enabled' } else { 'disabled' }); $txt += "  Benutzer duerfen pausieren: $(if ($on) { 'ja' } else { 'nein' })" }
+            }
+            if ($script:WuSetCtl.ContainsKey('w11')) {
+                $on = [bool]$script:WuSetCtl['w11'].IsChecked
+                if ($on -ne ((& $sv 'allowWindows11Upgrade') -eq $true)) { $ch['allowWindows11Upgrade'] = $on; $txt += "  Windows 10 auf Windows 11 heben: $(if ($on) { 'JA' } else { 'nein' })" }
+            }
         }
         'Feature-Update' {
             $ver = "$($script:WuSetCtl['ver'].SelectedItem)"
@@ -708,6 +749,13 @@ function Start-HUWuSave {
             $ro = Get-HUWuRolloutInput; if ($ro -eq $false) { return }
             if ($ro) { $ch['rolloutSettings'] = ConvertTo-HUWuRollout $ro; $txt += "  Verfuegbar: $($ro.Mode) ab $($ro.Start.ToString('dd.MM.yyyy'))$(if ($ro.End) { " bis $($ro.End.ToString('dd.MM.yyyy')), alle $($ro.Interval) Tage" })" }
             else { $ch['rolloutSettings'] = @{ '@odata.type' = '#microsoft.graph.windowsUpdateRolloutSettings'; offerStartDateTimeInUTC = $null; offerEndDateTimeInUTC = $null; offerIntervalInDays = $null }; $txt += '  Verfuegbar: sofort' }
+            if ($script:WuSetCtl.ContainsKey('w10')) {
+                # nur wenn gegenueber der Anzeige geaendert (fehlt der Wert im Tenant, gilt er als aus)
+                $shownFeat = @($g.Items)[0].Raw
+                $was = [bool]($shownFeat -and $shownFeat.PSObject.Properties['installLatestWindows10OnWindows11IneligibleDevice'] -and $shownFeat.installLatestWindows10OnWindows11IneligibleDevice -eq $true)
+                $on = [bool]$script:WuSetCtl['w10'].IsChecked
+                if ($on -ne $was) { $ch['installLatestWindows10OnWindows11IneligibleDevice'] = $on; $txt += "  Nicht geeignete Windows-10-Geraete auf das neueste Windows 10: $(if ($on) { 'ja' } else { 'nein' })" }
+            }
         }
         'Treiber-Update' {
             # Freigabeart nicht senden (074 B11) - nur der Aufschub ist aenderbar, und der nur bei automatischer Freigabe

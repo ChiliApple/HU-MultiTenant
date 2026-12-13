@@ -8,6 +8,12 @@
   - Geht für Update-Ringe, Feature-Updates, Treiber-Richtlinien und Expedites.
   - Gibt es den neuen Namen bei derselben Art in einem dieser Tenants schon, wird dort nicht umbenannt. Zwei gleichnamige Einträge stünden in einer Zeile und ließen sich nicht getrennt bearbeiten.
   - Die markierte Zeile bleibt nach dem Umbenennen markiert.
+- **Hinweis bei falschem Namen:** Nennt der Name eines Feature-Updates eine andere Windows-Version als die Zielversion (z. B. "25H2" bei Zielversion 26H2), steht das in der Spalte Hinweis.
+- **Update-Ring nachträglich ändern:** Im Bereich Einstellungen lassen sich jetzt auch die aktive Zeit, "Benutzer dürfen Updates pausieren" und "Windows 10 auf Windows 11 heben" ändern.
+  - Gesendet wird nur, was gegenüber der Anzeige geändert wurde.
+  - Die aktive Zeit erscheint nur bei Ringen, die mit aktiven Stunden arbeiten.
+  - Die Zeile zeigt, wenn Pausieren oder das Heben auf Windows 11 eingeschaltet ist.
+- **Feature-Update nachträglich ändern:** "Nicht geeignete Windows-10-Geräte auf das neueste Windows 10 bringen" ist im Bereich Einstellungen sichtbar und änderbar.
 - **Zurück zu allen Geräten:** Nach einem Doppelklick auf eine Version in der Übersicht ist links jetzt "Geräte" markiert. Ein Klick auf "Geräte" zeigt wieder alle Versionen. Bisher blieb "Übersicht" markiert und ein Klick darauf tat nichts.
 - **Umbenennen nur in Groß- und Kleinschreibung:** Speichern erkennt jetzt auch Werte, die sich nur in der Groß- und Kleinschreibung unterscheiden, als geändert.
 

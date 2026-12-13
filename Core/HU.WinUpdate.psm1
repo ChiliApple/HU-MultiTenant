@@ -256,6 +256,8 @@ function ConvertTo-HUWuPolicyRow([string]$Tenant, [string]$Art, $O, [object[]]$A
             $ah = ''
             if ($is -and $is.PSObject.Properties['activeHoursStart']) { $ah = "$("$($is.activeHoursStart)".PadRight(5).Substring(0, 5))-$("$($is.activeHoursEnd)".PadRight(5).Substring(0, 5))".Trim() }
             if ($ah) { $set += "; aktive Zeit $ah" }
+            if ("$(& $g 'userPauseAccess')" -eq 'enabled') { $set += '; Benutzer duerfen pausieren' }
+            if ((& $g 'allowWindows11Upgrade') -eq $true) { $set += '; Windows 10 wird auf 11 gehoben' }
             if ((& $g 'skipChecksBeforeRestart') -eq $true) { $set += '; Neustart-Pruefung: ueberspringen'; $warn = 'Neustart-Pruefung ueberspringen (fuer Ladewagen gedacht)' }
             $p = @()
             foreach ($k in @(@('quality', 'Qualitaet'), @('feature', 'Feature'))) {
@@ -276,8 +278,12 @@ function ConvertTo-HUWuPolicyRow([string]$Tenant, [string]$Art, $O, [object[]]$A
                 $s1 = Get-HUWuDate $ro.offerStartDateTimeInUTC; $s2 = Get-HUWuDate $ro.offerEndDateTimeInUTC
                 if ($s1 -and $s2) { $set += "; gestaffelt $($s1.ToString('dd.MM.'))-$($s2.ToString('dd.MM.yyyy'))" } elseif ($s1) { $set += "; ab $($s1.ToString('dd.MM.yyyy'))" }
             }
+            if ((& $g 'installLatestWindows10OnWindows11IneligibleDevice') -eq $true) { $set += '; Windows 10 auf neuestes Windows 10' }
             $eos = Get-HUWuDate (& $g 'endOfSupportDate')
             if ($eos) { $set += "; Support bis $($eos.ToString('dd.MM.yyyy'))"; if ($eos -lt $Now.AddDays(90)) { $warn = 'Support der Zielversion endet bald' } }
+            # Der Name nennt eine andere Windows-Version als die Zielversion (z. B. nach dem Umstellen auf die naechste Version)
+            $nv = @(Get-HUWuVersionTokens "$(& $g 'displayName')"); $zv = @(Get-HUWuVersionTokens "$(& $g 'featureUpdateVersion')")
+            if ($nv.Count -and $zv.Count -and -not @($nv | Where-Object { $zv -contains $_ }).Count) { $warn = (@($warn, "Name nennt $($nv -join ', '), Zielversion ist $($zv -join ', ') - umbenennen") | Where-Object { $_ }) -join '; ' }
         }
         'Expedite' {
             $ex = & $g 'expeditedUpdateSettings'
@@ -451,6 +457,28 @@ function Get-HUWuActiveHoursHint([string]$Start, [string]$End) {
     $span = ($e.TimeOfDay - $s.TimeOfDay).TotalHours; if ($span -le 0) { $span += 24 }
     if ($span -gt 18) { $h += "Die aktive Zeit umfasst $([Math]::Round($span, 1)) Stunden. Windows laesst standardmaessig hoechstens 18 Stunden zu - die Spanne wird am Geraet eventuell nicht so uebernommen." }
     return ($h -join ' ')
+}
+
+# Uhrzeit aus Graph ('07:00:00.0000000') oder aus einer Eingabe ('7:00', '07:00') -> 'HH:mm'; nicht lesbar = ''
+function ConvertTo-HUWuTimeText([string]$T) {
+    $m = [regex]::Match("$T".Trim(), '^(\d{1,2}):(\d{2})(:\d{2}(\.\d+)?)?$')
+    if (-not $m.Success) { return '' }
+    $h = [int]$m.Groups[1].Value; $mi = [int]$m.Groups[2].Value
+    if ($h -gt 23 -or $mi -gt 59) { return '' }
+    return ('{0:00}:{1:00}' -f $h, $mi)
+}
+
+# Aktive Zeit als Graph-Wert fuer installationSchedule (Reihenfolge wie in der Antwort von Graph, damit
+# Set-HUWuSettings einen unveraenderten Wert als gleich erkennt). Start/End als 'HH:mm'.
+function New-HUWuActiveHours([string]$Start, [string]$End) {
+    $s = ConvertTo-HUWuTimeText $Start; $e = ConvertTo-HUWuTimeText $End
+    if (-not $s -or -not $e) { throw "Uhrzeit '$Start' bzw. '$End' ungueltig (HH:mm)" }
+    return [ordered]@{ '@odata.type' = '#microsoft.graph.windowsUpdateActiveHoursInstall'; activeHoursStart = "$($s):00.0000000"; activeHoursEnd = "$($e):00.0000000" }
+}
+
+# Windows-Versionen, die ein Name nennt (z. B. '25H2'), in Grossschreibung
+function Get-HUWuVersionTokens([string]$Text) {
+    return @([regex]::Matches("$Text", '(?i)(?<![A-Za-z0-9])(\d{2}H[12])(?![A-Za-z0-9])') | ForEach-Object { $_.Groups[1].Value.ToUpper() } | Select-Object -Unique)
 }
 
 # Pruefung 075 B2: Wert aus einer Vorlagendatei bereinigen - auch verschachtelte Objekte werden zu Hashtables.
@@ -853,7 +881,7 @@ function Get-HUWuPolicyGroups([object[]]$Inventories, [hashtable]$TenantNames = 
     }
 }
 
-Export-ModuleMember -Function Add-HUWuCrossHints, ConvertTo-HUWuName, Get-HUWuRenameArts, Rename-HUWuProfile, Get-HUWuExistingNames, Get-HUWuRange, Assert-HUWuId, Get-HUWuActiveHoursHint, ConvertTo-HUWuCleanValue, ConvertTo-HUWuExportBody, New-HUWuExportDoc, Read-HUWuExportFile, New-HUWuFromBody, New-HUWuRing, New-HUWuRingBody, New-HUWuDriverProfile, Get-HUWuEpInfo, Save-HUWuBefore, ConvertTo-HUWuTarget, Get-HUWuTargetKey, Set-HUWuAssignment, Set-HUWuSettings, Set-HUWuRingPause,
+Export-ModuleMember -Function Add-HUWuCrossHints, ConvertTo-HUWuTimeText, New-HUWuActiveHours, Get-HUWuVersionTokens, ConvertTo-HUWuName, Get-HUWuRenameArts, Rename-HUWuProfile, Get-HUWuExistingNames, Get-HUWuRange, Assert-HUWuId, Get-HUWuActiveHoursHint, ConvertTo-HUWuCleanValue, ConvertTo-HUWuExportBody, New-HUWuExportDoc, Read-HUWuExportFile, New-HUWuFromBody, New-HUWuRing, New-HUWuRingBody, New-HUWuDriverProfile, Get-HUWuEpInfo, Save-HUWuBefore, ConvertTo-HUWuTarget, Get-HUWuTargetKey, Set-HUWuAssignment, Set-HUWuSettings, Set-HUWuRingPause,
     Get-HUWuCatalogChoices, New-HUWuFeatureProfile, Remove-HUWuProfile, Get-HUWuAssignmentsFresh, ConvertTo-HUWuRollout, New-HUWuExpedite, Invoke-HUWuDriverAction, Get-HUWuPolicyGroups,
     ConvertTo-HUWuJoinText, ConvertTo-HUWuDriverRow, Get-HUWuDriverMatrix, Get-HUWuBuildInfo, ConvertFrom-HUWuCatalog, Get-HUWuPatchState, Get-HUWuMissingCount, Get-HUWuLatestText, Get-HUWuInventory,
     ConvertTo-HUWuPolicyRow, Get-HUWuMatrix, Get-HUWuSummary, Get-HUWuAssignText
