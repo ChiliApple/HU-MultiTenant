@@ -128,7 +128,7 @@ function Get-HUWuTenantNames {
 # Vorfilter (Haken oben): Patchstand, Sync, Besitz, Windows 10
 function Test-HUWuDeviceFilter($D) {
     $c = $script:Controls
-    $ps = switch ("$($D.Patchstand)") { 'veraltet' { $c['chkWuOld'] } 'zurueck' { $c['chkWuBehind'] } 'aktuell' { $c['chkWuCurrent'] } default { $c['chkWuUnknown'] } }
+    $ps = switch ("$($D.Patchstand)") { 'veraltet' { $c['chkWuOld'] } 'zurueck' { $c['chkWuBehind'] } 'frist' { $c['chkWuGrace'] } 'aktuell' { $c['chkWuCurrent'] } default { $c['chkWuUnknown'] } }
     if (-not $ps.IsChecked) { return $false }
     if ($c['chkWuStale'].IsChecked -and -not $D.OhneSync) { return $false }
     if ($c['chkWuActive'].IsChecked -and $D.OhneSync) { return $false }
@@ -137,9 +137,9 @@ function Test-HUWuDeviceFilter($D) {
     return $true
 }
 
-# Anzeige des Patchstands (intern: aktuell | zurueck | veraltet | unbekannt)
+# Anzeige des Patchstands (intern: aktuell | frist | zurueck | veraltet | unbekannt)
 function Get-HUWuPatchText([string]$P) {
-    switch ($P) { 'zurueck' { return '1 Update fehlt' } 'veraltet' { return 'veraltet (2+ fehlen)' } default { return $P } }
+    switch ($P) { 'zurueck' { return '1 Update fehlt' } 'frist' { return 'in der Frist' } 'veraltet' { return 'veraltet (2+ fehlen)' } default { return $P } }
 }
 
 # Zeilen -> DataTable; Spalten mit nur ganzen Zahlen werden Int32 (richtige Sortierung). -1 bei Fehlende Updates = unbekannt
@@ -212,12 +212,15 @@ function Update-HUWuView {
     $c['pnlWuNew'].Visibility = $(if ($script:WuView -in 'policies', 'matrix') { 'Visible' } else { 'Collapsed' })
     if (-not "$($c['txtDrvDate'].Text)") { $c['txtDrvDate'].Text = (Get-Date).ToString('dd.MM.yyyy') }
     $rows = @()
+    # Frist je Tenant (Tage und woher), fuer die Hinweiszeilen
+    $ft = (@($invs | Where-Object { $_.PSObject.Properties['Frist'] -and $_.Frist } | ForEach-Object { "$($names[$_.Tenant]) $($_.Frist.Days) T. ($($_.Frist.Source))" }) -join '; ')
+    $fh = "In der Frist = es fehlen nur Sicherheitsupdates, die juenger sind als Aufschub, Frist und Nachfrist des laengsten zugewiesenen Rings$(if ($ft) { ": $ft" })."
     switch ($script:WuView) {
         'matrix' {
             $c['lblWuTitle'].Text = "$([char]0xDC)bersicht: Windows-Versionen je Tenant"
-            $c['lblWuHint'].Text = "Je Zelle: Geraete (davon mit neuestem Sicherheitsupdate). Farbe: gruen ab 80 % aktuell, gelb ab 50 %, orange darunter, rot = Version ohne Support (kein Sicherheitspatch seit ueber 2,5 Monaten). Doppelklick zeigt die Geraete dieser Version."
+            $c['lblWuHint'].Text = "Je Zelle: Geraete (davon mit neuestem Sicherheitsupdate, dazu in der Frist). Farbe nach 'Im Plan %' (aktuell oder in der Frist): gruen ab 80 %, gelb ab 50 %, orange darunter, rot = Version ohne Support (kein Sicherheitspatch seit ueber 2,5 Monaten). $fh Doppelklick zeigt die Geraete dieser Version."
             # Uebersicht mit denselben Vorfiltern wie die Geraeteliste
-            $fi = @(foreach ($i in $invs) { [pscustomobject]@{ Tenant = $i.Tenant; Catalog = $i.Catalog; Devices = @(@($i.Devices) | Where-Object { Test-HUWuDeviceFilter $_ }); Policies = $i.Policies; Errors = $i.Errors } })
+            $fi = @(foreach ($i in $invs) { [pscustomobject]@{ Tenant = $i.Tenant; Catalog = $i.Catalog; Devices = @(@($i.Devices) | Where-Object { Test-HUWuDeviceFilter $_ }); Policies = $i.Policies; Errors = $i.Errors; Frist = $(if ($i.PSObject.Properties['Frist']) { $i.Frist }) } })
             $rows = @(Get-HUWuMatrix $fi $names)
         }
         'policies' {
@@ -249,7 +252,7 @@ function Update-HUWuView {
         }
         'devices' {
             $c['lblWuTitle'].Text = "Ger$([char]0xE4)te$(if ($script:WuDevFilter) { ": $($script:WuDevFilter)" })"
-            $c['lblWuHint'].Text = "Patchstand: aktuell = neuestes Sicherheitsupdate des Builds, 1 Update fehlt = das neueste fehlt noch, veraltet = zwei oder mehr fehlen (ein ausserplanmaessiges Update zaehlt mit). Fehlende Updates -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { "Nur diese Version - links auf 'Geraete' klicken zeigt wieder alle." })"
+            $c['lblWuHint'].Text = "Patchstand: aktuell = neuestes Sicherheitsupdate des Builds, 1 Update fehlt = das neueste fehlt noch, veraltet = zwei oder mehr fehlen (ein ausserplanmaessiges Update zaehlt mit). $fh Fehlende Updates zeigt immer die echte Zahl, -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { "Nur diese Version - links auf 'Geraete' klicken zeigt wieder alle." })"
             $rows = @($invs | ForEach-Object { @($_.Devices) } | Where-Object { (-not $script:WuDevFilter -or $_.Version -eq $script:WuDevFilter) -and (Test-HUWuDeviceFilter $_) } |
                     ForEach-Object { [pscustomobject][ordered]@{ Tenant = $names[$_.Tenant]; Geraet = $_.Geraet; Benutzer = $_.Benutzer; Version = $_.Version; Build = $_.Build; Patchstand = (Get-HUWuPatchText $_.Patchstand); 'Fehlende Updates' = $(if ($null -ne $_.Fehlend) { [int]$_.Fehlend } else { -1 }); 'Letzter Sync' = $_.LetzterSync; Beitritt = $(if ($_.PSObject.Properties['Beitritt']) { $_.Beitritt } else { '' }); Besitz = $_.Besitz; Modell = $_.Modell } } |
                     Sort-Object @{ e = { $_.'Fehlende Updates' }; Descending = $true }, Tenant, Geraet)
@@ -357,7 +360,7 @@ function Register-HUWinUpdateHandlers {
             $script:Controls['lblWuFilterHint'].Visibility = $(if ($script:Controls['txtWuFilter'].Text) { 'Collapsed' } else { 'Visible' })
             Update-HUWuView
         })
-    foreach ($n in 'chkWuOld', 'chkWuBehind', 'chkWuCurrent', 'chkWuUnknown', 'chkWuStale', 'chkWuActive', 'chkWuCompany', 'chkWuWin10', 'chkDrvReview', 'chkDrvApproved', 'chkDrvSuspended', 'chkDrvDeclined', 'chkDrvRecommended', 'chkDrvApplicable', 'chkDrvRecent') {
+    foreach ($n in 'chkWuOld', 'chkWuBehind', 'chkWuGrace', 'chkWuCurrent', 'chkWuUnknown', 'chkWuStale', 'chkWuActive', 'chkWuCompany', 'chkWuWin10', 'chkDrvReview', 'chkDrvApproved', 'chkDrvSuspended', 'chkDrvDeclined', 'chkDrvRecommended', 'chkDrvApplicable', 'chkDrvRecent') {
         $c[$n].Add_Click({ Update-HUWuView })
     }
     $c['gridWu'].Add_AutoGeneratingColumn({
@@ -436,14 +439,14 @@ function Register-HUWinUpdateHandlers {
             $o = $e.Row.Item
             $col = '#E0E0E0'
             $ps = Get-HUWuCell $o 'Patchstand'; $hi = Get-HUWuCell $o 'Hinweis'; $tr = Get-HUWuCell $o 'Treiber'
-            $sup = Get-HUWuCell $o 'Support'; $pct = Get-HUWuCell $o 'Aktuell %'
+            $sup = Get-HUWuCell $o 'Support'; $pct = Get-HUWuCell $o 'Im Plan %'; if ($null -eq $pct) { $pct = Get-HUWuCell $o 'Aktuell %' }
             if ($null -ne $sup) {
-                # Uebersicht: abgelaufene Version rot, sonst nach Anteil aktueller Geraete
+                # Uebersicht: abgelaufene Version rot, sonst nach Anteil der Geraete im Plan (aktuell oder in der Frist)
                 $p = 0; [void][int]::TryParse("$pct", [ref]$p)
                 $col = $(if ("$sup" -like 'abgelaufen*') { '#EF9A9A' } elseif ($p -ge 80) { '#A5D6A7' } elseif ($p -ge 50) { '#FFE082' } else { '#FFCC80' })
             }
             elseif ($null -ne (Get-HUWuCell $o 'Zustand')) { $zs = "$(Get-HUWuCell $o 'Zustand')"; $col = $(if ($zs -eq 'Fehler') { '#EF9A9A' } elseif ($zs -eq 'abgebrochen' -or "$(Get-HUWuCell $o 'Alarm')") { '#FFCC80' } else { '#E0E0E0' }) }
-            elseif ($null -ne $ps) { $col = $(if ($ps -like 'veraltet*') { '#EF9A9A' } elseif ($ps -like '1 Update*') { '#FFCC80' } elseif ($ps -eq 'unbekannt') { '#AAAAAA' } else { '#E0E0E0' }) }
+            elseif ($null -ne $ps) { $col = $(if ($ps -like 'veraltet*') { '#EF9A9A' } elseif ($ps -like '1 Update*') { '#FFCC80' } elseif ($ps -eq 'unbekannt') { '#AAAAAA' } elseif ($ps -eq 'in der Frist') { '#90CAF9' } else { '#E0E0E0' }) }
             elseif ($hi) { $col = '#FFCC80' }
             elseif ($tr -and "$(Get-HUWuCell $o 'Status')" -match 'pruefen') { $col = '#FFCC80' }
             $e.Row.Foreground = Get-HUBrush $col 'Fg'

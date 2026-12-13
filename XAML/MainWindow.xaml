@@ -1021,6 +1021,7 @@
                                     <TextBlock Text="Patchstand:" Foreground="#AAAAAA" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                     <CheckBox x:Name="chkWuOld" Content="veraltet (2+ fehlen)" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0"/>
                                     <CheckBox x:Name="chkWuBehind" Content="1 Update fehlt" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0"/>
+                                    <CheckBox x:Name="chkWuGrace" Content="in der Frist" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0" ToolTip="Es fehlen nur Sicherheitsupdates, die juenger sind als die Frist des Tenants (Aufschub, Frist und Nachfrist des laengsten zugewiesenen Rings, ohne Ring 10 Tage)."/>
                                     <CheckBox x:Name="chkWuCurrent" Content="aktuell" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0"/>
                                     <CheckBox x:Name="chkWuUnknown" Content="unbekannt" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,20,0"/>
                                     </StackPanel>

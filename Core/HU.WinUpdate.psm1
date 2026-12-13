@@ -118,6 +118,48 @@ function Get-HUWuMissingCount($Info, [hashtable]$Catalog) {
     return (Get-HUWuMissingOf @(Get-HUWuSecUpdate $Catalog $Info.Build) $Info.Ubr)
 }
 
+# Frist eines Tenants in Tagen: so lange nach Erscheinen darf ein Sicherheitsupdate fehlen, ohne dass das Geraet als zurueck gilt.
+# Je zugewiesenem Update-Ring: Aufschub Qualitaet + Frist Qualitaet + Nachfrist; der laengste Ring gilt (welcher Ring fuer welches Geraet gilt, ist nicht bekannt).
+# Ring ohne Frist: Aufschub + HUWuNoDeadlineDays. Kein zugewiesener Ring oder Zuweisung nicht lesbar: HUWuGraceDefault. Pausen bleiben unberuecksichtigt.
+$script:HUWuGraceDefault = 10
+$script:HUWuNoDeadlineDays = 7
+function Get-HUWuGrace([object[]]$Policies) {
+    $best = $null; $name = ''; $unread = $false
+    foreach ($r in @($Policies | Where-Object { $_ -and "$($_.Art)" -eq 'Update-Ring' })) {
+        if ("$($r.Zuweisung)" -like 'nicht lesbar*') { $unread = $true; continue }
+        if (-not @($r.AsgList | Where-Object { $_ -and "$($_.Key)" -notlike 'exclude*' -and "$($_.Ziel)" -notlike 'Ausschluss*' }).Count) { continue }
+        $o = $r.Raw
+        $g = { param($n) $v = 0; if ($o -and $o.PSObject.Properties[$n] -and $null -ne $o.$n -and [int]::TryParse("$($o.$n)", [ref]$v)) { $v } else { $null } }
+        $qd = & $g 'qualityUpdatesDeferralPeriodInDays'; $dq = & $g 'deadlineForQualityUpdatesInDays'; $gp = & $g 'deadlineGracePeriodInDays'
+        $d = $(if ($null -ne $qd) { $qd } else { 0 }) + $(if ($null -ne $dq) { $dq + $(if ($null -ne $gp) { $gp } else { 0 }) } else { $script:HUWuNoDeadlineDays })
+        if ($null -eq $best -or $d -gt $best) { $best = $d; $name = "$($r.Name)" }
+    }
+    if ($unread -or $null -eq $best) {
+        return [pscustomobject]@{ Days = $script:HUWuGraceDefault; Source = $(if ($unread) { 'Standard (Zuweisung eines Rings nicht lesbar)' } else { 'Standard (kein zugewiesener Ring)' }) }
+    }
+    return [pscustomobject]@{ Days = [int]$best; Source = "Ring '$name'" }
+}
+
+# Fehlen dem Geraet nur Sicherheitsupdates, die juenger sind als die Frist? (Update ohne Datum: nie in der Frist)
+function Test-HUWuInGrace($Info, [hashtable]$Catalog, [int]$Days, [datetime]$Now = (Get-Date)) {
+    if (-not $Info -or -not $Info.Build -or $Days -le 0) { return $false }
+    $upd = @(Get-HUWuSecUpdate $Catalog $Info.Build)
+    if (-not $upd.Count) { return $false }
+    $m = Get-HUWuMissingOf $upd $Info.Ubr
+    if ($m -le 0) { return $false }
+    for ($i = 0; $i -lt $m; $i++) { if (-not $upd[$i].Date -or ($Now - $upd[$i].Date).TotalDays -gt $Days) { return $false } }
+    return $true
+}
+
+# Frist auf die Geraete eines Inventars anwenden: Patchstand 'zurueck'/'veraltet' wird 'frist', wenn nur junge Updates fehlen. Fehlend bleibt die echte Zahl.
+function Set-HUWuGrace($Inventory, [datetime]$Now = (Get-Date)) {
+    $gr = Get-HUWuGrace @($Inventory.Policies)
+    $Inventory | Add-Member -NotePropertyName Frist -NotePropertyValue $gr -Force
+    foreach ($d in @($Inventory.Devices | Where-Object { $_ -and "$($_.Patchstand)" -in 'zurueck', 'veraltet' })) {
+        if (Test-HUWuInGrace (Get-HUWuBuildInfo "$($d.Build)") $Inventory.Catalog $gr.Days $Now) { $d.Patchstand = 'frist' }
+    }
+}
+
 # Neuestes Sicherheitsupdate je Build (fuer die Anzeige); hat es mehrere Revisionen, steht die hoechste dahinter
 function Get-HUWuLatestText([hashtable]$Catalog, [int]$Build) {
     $l = @(Get-HUWuSecUpdate $Catalog $Build) | Select-Object -First 1
@@ -221,6 +263,7 @@ function Get-HUWuInventory {
         if (-not @($inv.Devices).Count) { $p.Hinweis = (@("$($p.Hinweis)" -split '; ' | Where-Object { $_ -and $_ -notlike 'Noch keine Treiber gemeldet*' -and $_ -notlike 'Keine Geraete melden*' }) -join '; ') }
     }
     Add-HUWuCrossHints @($inv.Policies)
+    Set-HUWuGrace $inv $Now
     return $inv
 }
 
@@ -370,7 +413,7 @@ function Get-HUWuDriverMatrix([object[]]$Inventories, [hashtable]$TenantNames = 
         $o = [ordered]@{ Treiber = $f.Treiber; Version = $f.Version; Hersteller = $f.Hersteller; Klasse = $f.Klasse; Kategorie = $f.Kategorie; Datum = $f.Datum }
         foreach ($i in @($invs | Where-Object { @($_.Drivers).Count })) {
             $col = $(if ($TenantNames.ContainsKey($i.Tenant)) { $TenantNames[$i.Tenant] } else { $i.Tenant })
-            if ($o.Contains($col) -or $col -in 'Gesamt', 'Aktuell %', 'Support', 'Geraete', 'Status', 'Key') { $col = "$col ($($i.Tenant))" }   # 074 B26: gleicher Name nicht still ueberschreiben
+            if ($o.Contains($col) -or $col -in 'Gesamt', 'Aktuell %', 'Im Plan %', 'Support', 'Geraete', 'Status', 'Key') { $col = "$col ($($i.Tenant))" }   # 074 B26: gleicher Name nicht still ueberschreiben
             $x = @($g.Group | Where-Object { $_.Tenant -eq $i.Tenant })
             $o[$col] = $(if ($x.Count) { "$(($x | Measure-Object Geraete -Sum).Sum) ($(@($x | ForEach-Object { $_.Status } | Select-Object -Unique) -join '/'))" } else { '' })
         }
@@ -396,11 +439,14 @@ function Get-HUWuMatrix([object[]]$Inventories, [hashtable]$TenantNames = @{}, [
         foreach ($i in @($invs | Where-Object { @($_.Devices).Count })) {   # Tenant ohne Geraete (z. B. ohne Intune): keine leere Spalte
             $d = @($i.Devices | Where-Object { $_.Version -eq $l })
             $col = $(if ($TenantNames.ContainsKey($i.Tenant)) { $TenantNames[$i.Tenant] } else { $i.Tenant })
-            if ($o.Contains($col) -or $col -in 'Gesamt', 'Aktuell %', 'Support', 'Geraete', 'Status', 'Key') { $col = "$col ($($i.Tenant))" }   # 074 B26: gleicher Name nicht still ueberschreiben
-            $o[$col] = $(if ($d.Count) { "$($d.Count) ($(@($d | Where-Object Patchstand -eq 'aktuell').Count) aktuell)" } else { '' })
+            if ($o.Contains($col) -or $col -in 'Gesamt', 'Aktuell %', 'Im Plan %', 'Support', 'Geraete', 'Status', 'Key') { $col = "$col ($($i.Tenant))" }   # 074 B26: gleicher Name nicht still ueberschreiben
+            $fr = @($d | Where-Object Patchstand -eq 'frist').Count
+            $o[$col] = $(if ($d.Count) { "$($d.Count) ($(@($d | Where-Object Patchstand -eq 'aktuell').Count) aktuell$(if ($fr) { ", $fr in der Frist" }))" } else { '' })
         }
         $o['Gesamt'] = $all.Count
         $o['Aktuell %'] = $(if ($all.Count) { [int][Math]::Round(100 * @($all | Where-Object Patchstand -eq 'aktuell').Count / $all.Count) } else { 0 })
+        # Im Plan = aktuell oder nur Updates offen, die juenger sind als die Frist des Tenants (steuert die Farbe der Zeile)
+        $o['Im Plan %'] = $(if ($all.Count) { [int][Math]::Round(100 * @($all | Where-Object { $_.Patchstand -in 'aktuell', 'frist' }).Count / $all.Count) } else { 0 })
         # Support: letzter Sicherheitspatch der Version aelter als ~2,5 Monate = Microsoft liefert nichts mehr
         $last = $null
         # derselbe Eintrag wie "Neuester Patch" (neuestes Update je Katalogeintrag) - nicht die hoechste Einzel-Revision, der Katalog hat Ausreisser (z. B. 19045.8026 im Juli 2025)
@@ -420,12 +466,14 @@ function Get-HUWuSummary($Inventory) {
     $akt = @($d | Where-Object Patchstand -eq 'aktuell').Count
     $zur = @($d | Where-Object Patchstand -eq 'zurueck').Count
     $alt = @($d | Where-Object Patchstand -eq 'veraltet').Count
+    $fri = @($d | Where-Object Patchstand -eq 'frist').Count
+    $gr = $null; if ($Inventory.PSObject.Properties['Frist']) { $gr = $Inventory.Frist }
     $ohne = @($d | Where-Object OhneSync).Count
     $top = @($d | Group-Object Version | Sort-Object Count -Descending | Select-Object -First 1)[0]
     return [pscustomobject]@{
-        Text = "$n Geraete: $akt aktuell, $zur mit 1 fehlenden Update, $alt veraltet$(if ($ohne) { ", $ohne ohne Sync > $($script:HUWuStaleDays) T." })"
+        Text = "$n Geraete: $akt aktuell, $(if ($fri) { "$fri in der Frist$(if ($gr) { " ($($gr.Days) T.)" }), " })$zur mit 1 fehlenden Update, $alt veraltet$(if ($ohne) { ", $ohne ohne Sync > $($script:HUWuStaleDays) T." })"
         Haupt = $(if ($top) { "meist $($top.Name)" } else { '' })
-        Total = $n; Current = $akt; Behind = $zur; Old = $alt; Stale = $ohne
+        Total = $n; Current = $akt; InGrace = $fri; Behind = $zur; Old = $alt; Stale = $ohne
         Ampel = $(if (-not $n) { 'grau' } elseif ($alt -gt [Math]::Max(2.0, $n * 0.1)) { 'rot' } elseif ($alt -or $zur -gt $n * 0.2) { 'gelb' } else { 'gruen' })
     }
 }
@@ -1078,5 +1126,5 @@ function Get-HUWuPolicyGroups([object[]]$Inventories, [hashtable]$TenantNames = 
 
 Export-ModuleMember -Function Add-HUWuCrossHints, ConvertTo-HUWuDescription, Get-HUWuReportErrorText, Get-HUWuSummaryReportName, Get-HUWuDeviceStateSelect, ConvertFrom-HUWuReportJson, Get-HUWuReport, Read-HUWuReportZip, Get-HUWuTargetBuild, Set-HUWuProgress, ConvertTo-HUWuProgressRow, Get-HUWuProgressSorted, ConvertTo-HUWuTimeText, New-HUWuActiveHours, Get-HUWuVersionTokens, ConvertTo-HUWuName, Get-HUWuRenameArts, Rename-HUWuProfile, Get-HUWuExistingNames, Get-HUWuRange, Assert-HUWuId, Get-HUWuActiveHoursHint, ConvertTo-HUWuCleanValue, ConvertTo-HUWuExportBody, New-HUWuExportDoc, Read-HUWuExportFile, New-HUWuFromBody, New-HUWuRing, New-HUWuRingBody, New-HUWuDriverProfile, Get-HUWuEpInfo, Save-HUWuBefore, ConvertTo-HUWuTarget, Get-HUWuTargetKey, Set-HUWuAssignment, Set-HUWuSettings, Set-HUWuRingPause,
     Get-HUWuCatalogChoices, New-HUWuFeatureProfile, Remove-HUWuProfile, Get-HUWuAssignmentsFresh, ConvertTo-HUWuRollout, New-HUWuExpedite, Invoke-HUWuDriverAction, Get-HUWuPolicyGroups,
-    ConvertTo-HUWuJoinText, ConvertTo-HUWuDriverRow, Get-HUWuDriverMatrix, Get-HUWuBuildInfo, ConvertFrom-HUWuCatalog, Get-HUWuPatchState, Get-HUWuMissingCount, Get-HUWuLatestText, Get-HUWuInventory,
+    ConvertTo-HUWuJoinText, ConvertTo-HUWuDriverRow, Get-HUWuDriverMatrix, Get-HUWuBuildInfo, ConvertFrom-HUWuCatalog, Get-HUWuPatchState, Get-HUWuMissingCount, Get-HUWuGrace, Test-HUWuInGrace, Set-HUWuGrace, Get-HUWuLatestText, Get-HUWuInventory,
     ConvertTo-HUWuPolicyRow, Get-HUWuMatrix, Get-HUWuSummary, Get-HUWuAssignText
