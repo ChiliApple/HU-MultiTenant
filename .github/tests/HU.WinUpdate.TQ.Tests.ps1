@@ -96,22 +96,21 @@ Describe 'TQ: Get-HUWuMatrix / Get-HUWuDriverMatrix' {
         @(Get-HUWuMatrix @([pscustomobject]@{ Tenant = 'a'; Devices = @(); Catalog = @{} })).Count | Should -Be 0
         @(Get-HUWuDriverMatrix @()).Count | Should -Be 0
     }
-    It 'eine Version, 3 Tenants: Summen und Prozent stimmen (12+9+100, 5+9+1 aktuell)' {
+    It 'eine Version, 3 Tenants: je Tenant eine Zeile, die Zahlen stimmen (12, 9, 100 Geraete; 5, 9, 1 aktuell)' {
         $r = @(Get-HUWuMatrix @((& $script:mk 'a' 12 5), (& $script:mk 'b' 9 9), (& $script:mk 'c' 100 1)) @{ a = 'A'; b = 'B'; c = 'C' })
-        $r.Count | Should -Be 1
-        $r[0].Gesamt | Should -Be 121
-        $r[0].'Aktuell %' | Should -Be 12
-        $r[0].B | Should -Be '9 (9 aktuell)'
+        $r.Count | Should -Be 3
+        (@($r | ForEach-Object { "$($_.Tenant):$($_.Geraete):$($_.Aktuell)" }) -join ',') | Should -Be 'A:12:5,B:9:9,C:100:1'
+        ($r | Measure-Object Geraete -Sum).Sum | Should -Be 121
     }
-    It 'F3: zwei Tenants mit gleichem Anzeigenamen behalten beide eine Spalte (kein stilles Ueberschreiben)' {
+    It 'F3: zwei Tenants mit gleichem Anzeigenamen behalten beide eine Zeile (kein stilles Ueberschreiben)' {
         $r = @(Get-HUWuMatrix @((& $script:mk 'a' 12 5), (& $script:mk 'b' 9 9)) @{ a = 'Schule X'; b = 'Schule X' })
-        $spalten = @($r[0].PSObject.Properties.Name | Where-Object { $_ -like 'Schule X*' })
-        $spalten.Count | Should -Be 2
+        $r.Count | Should -Be 2
+        (@($r | ForEach-Object { $_.TenantKey } | Sort-Object) -join ',') | Should -Be 'a,b'
     }
-    It 'F3: Tenant-Anzeigename "Gesamt" ueberschreibt nicht die Summenspalte' {
-        $r = @(Get-HUWuMatrix @((& $script:mk 'a' 12 5)) @{ a = 'Gesamt' })
-        $r[0].Gesamt | Should -Be 12
-        @($r[0].PSObject.Properties.Name | Where-Object { $_ -like 'Gesamt*' }).Count | Should -Be 2
+    It 'F3: Tenant-Anzeigename wie eine Spalte ("Geraete") aendert keine Zahl' {
+        $r = @(Get-HUWuMatrix @((& $script:mk 'a' 12 5)) @{ a = 'Geraete' })
+        $r[0].Tenant | Should -Be 'Geraete'
+        $r[0].Geraete | Should -Be 12
     }
 }
 

@@ -122,7 +122,7 @@ Describe 'WIN-Updates: Frist im Inventar, in Uebersicht und Kurzfassung' {
     }
     It 'Kurzfassung nennt die Geraete in der Frist mit den Tagen, die Summe stimmt' {
         $s = Get-HUWuSummary $script:Inv
-        $s.Text | Should -Match '1 aktuell, 3 in der Frist \(12 T\.\), 0 mit 1 fehlenden Update, 1 veraltet'
+        $s.Text | Should -Match '^5 Geraete: Aktuell 1, Frist l.uft 3 \(bis 20\.12\.\), .berf.llig 1, Kein Sync 0$'
         $s.InGrace | Should -Be 3
         ($s.Current + $s.InGrace + $s.Behind + $s.Old) | Should -Be $s.Total
     }
@@ -131,43 +131,31 @@ Describe 'WIN-Updates: Frist im Inventar, in Uebersicht und Kurzfassung' {
         Set-HUWuGrace $i $script:Now
         (Get-HUWuSummary $i).Ampel | Should -Be 'gruen'
     }
-    It 'Kurzfassung ohne Frist-Angabe am Inventar bleibt wie bisher' {
+    It 'Kurzfassung ohne Frist-Angabe am Inventar: Zustand aus dem Patchstand abgeleitet, kein Fristende' {
         $i = [pscustomobject]@{ Tenant = 'a'; Catalog = $script:Cat; Devices = @((& $script:Dev 10251), (& $script:Dev 9711)) }
-        (Get-HUWuSummary $i).Text | Should -Match '^2 Geraete: 1 aktuell, 0 mit 1 fehlenden Update, 1 veraltet'
+        (Get-HUWuSummary $i).Text | Should -Match '^2 Geraete: Aktuell 1, Frist l.uft 0, .berf.llig 1, Kein Sync 0$'
     }
-    It 'Uebersicht: Zelle nennt die Frist, Im Plan zaehlt aktuell und Frist' {
+    It 'Uebersicht: je Zustand eine Zahl, zusammen die Geraetezahl' {
         $m = @(Get-HUWuMatrix @($script:Inv) @{ a = 'Tenant A' } $script:Now)
-        $m[0].'Tenant A' | Should -Be '5 (1 aktuell, 3 in der Frist)'
-        $m[0].'Aktuell %' | Should -Be 20
-        $m[0].'Im Plan %' | Should -Be 80
-    }
-    It 'Uebersicht ohne Geraete in der Frist: Zelle wie bisher' {
-        $i = [pscustomobject]@{ Tenant = 'a'; Catalog = $script:Cat; Devices = @((& $script:Dev 10251), (& $script:Dev 9711)) }
-        @(Get-HUWuMatrix @($i) @{ a = 'Tenant A' } $script:Now)[0].'Tenant A' | Should -Be '2 (1 aktuell)'
-    }
-    It 'ein Tenant, der Im Plan % heisst, ueberschreibt die Spalte nicht' {
-        $m = @(Get-HUWuMatrix @($script:Inv) @{ a = 'Im Plan %' } $script:Now)
-        $m[0].'Im Plan %' | Should -Be 80
-        $m[0].'Im Plan % (a)' | Should -Be '5 (1 aktuell, 3 in der Frist)'
+        $m.Count | Should -Be 1
+        $m[0].Tenant | Should -Be 'Tenant A'
+        $m[0].Geraete | Should -Be 5
+        $m[0].Aktuell | Should -Be 1
+        $m[0].(Get-HUWuStateName 'frist') | Should -Be 3
+        $m[0].(Get-HUWuStateName 'ueberfaellig') | Should -Be 1
     }
 }
-
 Describe 'WIN-Updates: Frist in der Oberflaeche' {
     BeforeAll {
         $script:Ui = [IO.File]::ReadAllText((Join-Path $script:Root 'Functions\UI-WinUpdates.ps1'))
         $script:Xaml = [IO.File]::ReadAllText((Join-Path $script:Root 'XAML\MainWindow.xaml'))
     }
     It 'eigener Haken mit Hilfetext, nicht der Haken fuer unbekannt' {
-        $script:Xaml | Should -Match 'x:Name="chkWuGrace" Content="in der Frist"[^>]*ToolTip="[^"]{20,}"'
-        $script:Ui | Should -Match "'frist' \{ \`$c\['chkWuGrace'\] \}"
-        $script:Ui | Should -Match "'chkWuBehind', 'chkWuGrace', 'chkWuCurrent'"
+        $script:Xaml | Should -Match 'x:Name="chkWuGrace" Content="Frist l&#xE4;uft"[^>]*ToolTip="[^"]{20,}"'
+        $script:Ui | Should -Match "frist = 'chkWuGrace'"
+        $script:Ui | Should -Match "'chkWuOld', 'chkWuGrace', 'chkWuCurrent', 'chkWuNoSync', 'chkWuUnknown'"
     }
-    It 'Anzeige und Zeilenfarbe kennen den neuen Patchstand' {
-        $script:Ui | Should -Match "'frist' \{ return 'in der Frist' \}"
-        $script:Ui | Should -Match "-eq 'in der Frist'\) \{ '#90CAF9' \}"
-    }
-    It 'die Uebersicht faerbt nach Im Plan und reicht die Frist an die gefilterte Kopie weiter' {
-        $script:Ui | Should -Match "Get-HUWuCell \`$o 'Im Plan %'"
+    It 'die Uebersicht reicht die Frist an die gefilterte Kopie weiter' {
         $script:Ui | Should -Match "Frist = \`$\(if \(\`$i\.PSObject\.Properties\['Frist'\]\)"
     }
     It 'die Hinweiszeilen nennen Tage und Herkunft der Frist' {

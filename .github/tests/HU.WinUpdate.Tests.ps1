@@ -144,13 +144,13 @@ Describe 'Windows-Updates: Version und Patchstand' {
         $i1 = [pscustomobject]@{ Tenant = 'a'; Catalog = $c; Devices = @((& $mk '10.0.26200.7000' 'aktuell' $false), (& $mk '10.0.26200.6000' 'veraltet' $true), (& $mk '10.0.26100.7000' 'aktuell' $false)) }
         $i2 = [pscustomobject]@{ Tenant = 'b'; Catalog = $c; Devices = @((& $mk '10.0.26200.7000' 'aktuell' $false)) }
         $m = @(Get-HUWuMatrix @($i1, $i2) @{ a = 'Schule A'; b = 'Schule B' })
-        $m.Count | Should -Be 2
+        # je Tenant und Version eine Zeile; Tenant ohne Geraete der Version hat keine Zeile
+        $m.Count | Should -Be 3
         $m[0].Version | Should -Be 'Windows 11 25H2 (26200)'
-        $m[0].'Schule A' | Should -Be '2 (1 aktuell)'
-        $m[0].'Schule B' | Should -Be '1 (1 aktuell)'
-        $m[0].Gesamt | Should -Be 3
-        $m[1].'Schule B' | Should -Be ''
-        $m[0].'Aktuell %' | Should -Be 67
+        $m[0].Tenant | Should -Be 'Schule A'; $m[0].TenantKey | Should -Be 'a'
+        $m[0].Geraete | Should -Be 2; $m[0].Aktuell | Should -Be 1; $m[0].'Kein Sync' | Should -Be 1
+        $m[1].Tenant | Should -Be 'Schule B'; $m[1].Geraete | Should -Be 1; $m[1].Aktuell | Should -Be 1
+        $m[2].Tenant | Should -Be 'Schule A'; $m[2].Version | Should -Match '26100'
         @(Get-HUWuMatrix @($i1) @{} ([datetime]'2026-11-01'))[0].Support | Should -Be 'laeuft'
         @(Get-HUWuMatrix @($i1) @{} ([datetime]'2027-06-01'))[0].Support | Should -Be 'abgelaufen'
         $s = Get-HUWuSummary $i1
@@ -365,12 +365,12 @@ Describe 'Windows-Updates: aendern (Schritt 2)' {
             $r[0].Body.qualityUpdatesDeferralPeriodInDays | Should -Be 3
         } finally { Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue }
     }
-    It '074 B26: gleicher Tenant-Anzeigename ueberschreibt keine Spalte' {
+    It '074 B26: gleicher Tenant-Anzeigename ergibt zwei Zeilen, keine geht verloren' {
         $c = ConvertFrom-HUWuCatalog $script:Items
         $mk = { [pscustomobject]@{ Version = (Get-HUWuBuildInfo '10.0.26200.7000').Label; BuildNr = 26200; Patchstand = 'aktuell'; OhneSync = $false } }
         $m = @(Get-HUWuMatrix @([pscustomobject]@{ Tenant = 'a'; Catalog = $c; Devices = @(& $mk) }, [pscustomobject]@{ Tenant = 'b'; Catalog = $c; Devices = @((& $mk), (& $mk)) }) @{ a = 'Schule'; b = 'Schule' })
-        $m[0].Schule | Should -Be '1 (1 aktuell)'
-        $m[0].'Schule (b)' | Should -Be '2 (2 aktuell)'
+        $m.Count | Should -Be 2
+        (@($m | ForEach-Object { "$($_.Tenant)|$($_.TenantKey)|$($_.Geraete)" } | Sort-Object) -join ',') | Should -Be 'Schule|a|1,Schule|b|2'
     }
 }
 

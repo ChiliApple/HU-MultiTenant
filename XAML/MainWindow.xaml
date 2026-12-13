@@ -1019,17 +1019,14 @@
                                 <WrapPanel DockPanel.Dock="Top" x:Name="pnlWuChecks" Margin="0,0,0,6">
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
                                     <TextBlock Text="Patchstand:" Foreground="#AAAAAA" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <CheckBox x:Name="chkWuOld" Content="veraltet (2+ fehlen)" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0"/>
-                                    <CheckBox x:Name="chkWuBehind" Content="1 Update fehlt" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0"/>
-                                    <CheckBox x:Name="chkWuGrace" Content="in der Frist" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0" ToolTip="Es fehlen nur Sicherheitsupdates, die juenger sind als die Frist des Tenants (Aufschub, Frist und Nachfrist des laengsten zugewiesenen Rings, ohne Ring 10 Tage)."/>
-                                    <CheckBox x:Name="chkWuCurrent" Content="aktuell" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0"/>
-                                    <CheckBox x:Name="chkWuUnknown" Content="unbekannt" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,20,0"/>
+                                    <CheckBox x:Name="chkWuOld" Content="&#xDC;berf&#xE4;llig" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0" ToolTip="Sicherheitsupdate fehlt, Frist aus dem Update-Ring ist um"/>
+                                    <CheckBox x:Name="chkWuGrace" Content="Frist l&#xE4;uft" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0" ToolTip="Neues Sicherheitsupdate fehlt noch, Frist aus dem Update-Ring ist nicht um"/>
+                                    <CheckBox x:Name="chkWuCurrent" Content="Aktuell" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0" ToolTip="Neuestes Sicherheitsupdate ist installiert"/>
+                                    <CheckBox x:Name="chkWuNoSync" Content="Kein Sync" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0" ToolTip="Seit &#xFC;ber 30 Tagen nicht bei Intune gemeldet"/>
+                                    <CheckBox x:Name="chkWuUnknown" Content="Unbekannt" IsChecked="True" Style="{StaticResource DarkCheckBox}" Margin="0,0,20,0" ToolTip="Kein Sicherheitsupdate f&#xFC;r diese Version im Katalog"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
                                     <TextBlock Text="Nur:" Foreground="#AAAAAA" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <CheckBox x:Name="chkWuStale" Content="ohne Sync &gt; 30 Tage" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0"/>
-                                    <CheckBox x:Name="chkWuActive" Content="Sync in 30 Tagen" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0"
-                                              ToolTip="Geraete, die lange nicht synchronisieren, ausblenden (sie koennen ohnehin nicht aktualisieren)"/>
                                     <CheckBox x:Name="chkWuCompany" Content="Firmenger&#xE4;te" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0"/>
                                     <CheckBox x:Name="chkWuWin10" Content="Windows 10" Style="{StaticResource DarkCheckBox}" Margin="0,0,12,0"/>
                                     </StackPanel>
