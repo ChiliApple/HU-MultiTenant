@@ -210,12 +210,13 @@ function Set-HUWuGrace($Inventory, [datetime]$Now = (Get-Date)) {
     foreach ($d in @($Inventory.Devices | Where-Object { $_ })) {
         $bis = $null; $tage = $null
         if ("$($d.Patchstand)" -in 'zurueck', 'veraltet', 'frist') {
-            $x = Get-HUWuDue (Get-HUWuBuildInfo "$($d.Build)") $Inventory.Catalog $gr.Days
+            $bi = Get-HUWuBuildInfo "$($d.Build)"
+            $x = Get-HUWuDue $bi $Inventory.Catalog $gr.Days
             if ($x.Missing -gt 0 -and -not $x.NoDate -and $x.Due) {
                 if ($gr.Days -gt 0 -and $Now -le $x.Due) { $d.Patchstand = 'frist'; $bis = $x.Due }
-                else { if ("$($d.Patchstand)" -eq 'frist') { $d.Patchstand = $(if ($x.Missing -eq 1) { 'zurueck' } else { 'veraltet' }) }; $tage = [int][Math]::Max(0, [Math]::Floor(($Now - $x.Due).TotalDays)) }
+                else { if ("$($d.Patchstand)" -eq 'frist') { $d.Patchstand = Get-HUWuPatchState $bi $Inventory.Catalog }; $tage = [int][Math]::Max(0, [Math]::Floor(($Now - $x.Due).TotalDays)) }
             }
-            elseif ("$($d.Patchstand)" -eq 'frist') { $d.Patchstand = $(if ($x.Missing -eq 1) { 'zurueck' } else { 'veraltet' }) }
+            elseif ("$($d.Patchstand)" -eq 'frist') { $d.Patchstand = Get-HUWuPatchState $bi $Inventory.Catalog }
         }
         $d | Add-Member -NotePropertyName Zustand -NotePropertyValue '' -Force
         $d | Add-Member -NotePropertyName FristBis -NotePropertyValue $bis -Force
@@ -477,7 +478,7 @@ function Get-HUWuDriverMatrix([object[]]$Inventories, [hashtable]$TenantNames = 
         $o = [ordered]@{ Treiber = $f.Treiber; Version = $f.Version; Hersteller = $f.Hersteller; Klasse = $f.Klasse; Kategorie = $f.Kategorie; Datum = $f.Datum }
         foreach ($i in @($invs | Where-Object { @($_.Drivers).Count })) {
             $col = $(if ($TenantNames.ContainsKey($i.Tenant)) { $TenantNames[$i.Tenant] } else { $i.Tenant })
-            if ($o.Contains($col) -or $col -in 'Gesamt', 'Aktuell %', 'Im Plan %', 'Support', 'Geraete', 'Status', 'Key') { $col = "$col ($($i.Tenant))" }   # 074 B26: gleicher Name nicht still ueberschreiben
+            if ($o.Contains($col) -or $col -in 'Gesamt', 'Support', 'Geraete', 'Status', 'Key') { $col = "$col ($($i.Tenant))" }   # 074 B26: gleicher Name nicht still ueberschreiben
             $x = @($g.Group | Where-Object { $_.Tenant -eq $i.Tenant })
             $o[$col] = $(if ($x.Count) { "$(($x | Measure-Object Geraete -Sum).Sum) ($(@($x | ForEach-Object { $_.Status } | Select-Object -Unique) -join '/'))" } else { '' })
         }

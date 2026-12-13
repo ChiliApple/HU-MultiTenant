@@ -266,7 +266,7 @@ function Update-HUWuView {
             $ueb = Get-HUWuStateName 'ueberfaellig'   # Ueberfaellige zuerst
             $dt = $(if ($script:WuDevTenant -and $names.ContainsKey($script:WuDevTenant)) { "$($names[$script:WuDevTenant])" } else { "$($script:WuDevTenant)" })
             $c['lblWuTitle'].Text = "Ger$([char]0xE4)te$(if ($script:WuDevFilter) { ": $($script:WuDevFilter)$(if ($dt) { " ($dt)" })" })"
-            $c['lblWuHint'].Text = "Patchstand je Geraet: $zn - die Bedeutung zeigt der Hilfetext an der Zeile und an den Haken. Frist = bis wann das fehlende Update installiert sein muss bzw. seit wie vielen Tagen die Frist um ist. $fh Fehlende Updates zeigt die Zahl der fehlenden Sicherheitsupdates (ein ausserplanmaessiges zaehlt mit), -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { "Nur diese Version - links auf 'Geraete' klicken zeigt wieder alle." })"
+            $c['lblWuHint'].Text = "Patchstand je Geraet: $zn - die Bedeutung zeigt der Hilfetext an der Zeile und an den Haken. Frist = bis wann das fehlende Update installiert sein muss bzw. seit wie vielen Tagen die Frist um ist. $fh Fehlende Updates zeigt die Zahl der fehlenden Sicherheitsupdates (ein ausserplanmaessiges zaehlt mit), -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { "Nur die Geraete der gewaehlten Zeile - links auf 'Geraete' klicken zeigt wieder alle." })"
             $rows = @($invs | ForEach-Object { @($_.Devices) } | Where-Object { (-not $script:WuDevFilter -or $_.Version -eq $script:WuDevFilter) -and (-not $script:WuDevTenant -or "$($_.Tenant)" -eq $script:WuDevTenant) -and (Test-HUWuDeviceFilter $_) } |
                     ForEach-Object { [pscustomobject][ordered]@{ Tenant = $names[$_.Tenant]; Geraet = $_.Geraet; Benutzer = $_.Benutzer; Version = $_.Version; Build = $_.Build; Patchstand = (Get-HUWuStateName (Get-HUWuStateOf $_)); Frist = (Get-HUWuDueText $_); 'Fehlende Updates' = $(if ($null -ne $_.Fehlend) { [int]$_.Fehlend } else { -1 }); 'Letzter Sync' = $_.LetzterSync; Beitritt = $(if ($_.PSObject.Properties['Beitritt']) { $_.Beitritt } else { '' }); Besitz = $_.Besitz; Modell = $_.Modell } } |
                     Sort-Object @{ e = { if ($_.Patchstand -eq $ueb) { 0 } else { 1 } } }, @{ e = { $_.'Fehlende Updates' }; Descending = $true }, Tenant, Geraet)
@@ -282,7 +282,7 @@ function Update-HUWuView {
         }
     }
     # 074 B27: Text suchen statt Platzhalter ([ wuerde sonst einen Fehler werfen), versteckte Spalten auslassen
-    if ($f) { $rows = @($rows | Where-Object { $o = $_; @($o.PSObject.Properties | Where-Object { $_.Name -notin 'Key', 'Id', 'AsgList', 'Raw', 'Items', 'ProfilId' -and "$($_.Value)".IndexOf($f, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count }) }
+    if ($f) { $rows = @($rows | Where-Object { $o = $_; @($o.PSObject.Properties | Where-Object { $_.Name -notin 'Key', 'TenantKey', 'Id', 'AsgList', 'Raw', 'Items', 'ProfilId' -and "$($_.Value)".IndexOf($f, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count }) }
     $script:WuRows = $rows
     # DataTable statt PowerShell-Objekte: WPF kann dann per Klick auf den Spaltenkopf sortieren (Zahlen als Zahlen)
     $c['gridWu'].ItemsSource = (ConvertTo-HUWuDataTable $rows).DefaultView
@@ -328,7 +328,7 @@ function Show-HUWuDriverDetail($Row) {
 function Export-HUWuTable {
     $rows = @($script:WuRows)
     if (-not $rows.Count) { Show-HUMessage 'Keine Zeilen zum Speichern.' -Icon Info; return }
-    $rows = @($rows | Select-Object -Property * -ExcludeProperty Key, AsgList, Raw, Items)   # interne Spalten nicht mitspeichern
+    $rows = @($rows | Select-Object -Property * -ExcludeProperty Key, TenantKey, AsgList, Raw, Items)   # interne Spalten nicht mitspeichern
     # 074 B33: Werte, die mit = + - @ beginnen, wuerde Excel als Formel ausfuehren - mit ' entschaerfen
     foreach ($r in $rows) { foreach ($pp in @($r.PSObject.Properties)) { if ($pp.Value -is [string] -and $pp.Value -match '^\s*[=+\-@]') { $pp.Value = "'" + $pp.Value } } }
     if (-not (Get-Command Export-Excel -ErrorAction SilentlyContinue) -and (Get-Module -ListAvailable -Name ImportExcel)) { Import-Module ImportExcel -DisableNameChecking }

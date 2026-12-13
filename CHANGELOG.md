@@ -25,7 +25,7 @@
 - **Kein Sync:** Gemeint ist der letzte Sync mit Intune, nicht die letzte Suche nach Updates.
 
 ### ✅ Qualität
-- 35 neue Tests.
+- 37 neue Tests.
 ## v2.6.36 (Testversion)
 
 ### 🪟 WIN-Updates

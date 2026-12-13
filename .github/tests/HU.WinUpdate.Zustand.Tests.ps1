@@ -115,6 +115,17 @@ Describe 'WIN-Updates Zustand: je Geraet' {
         $i.Devices[0].Patchstand | Should -Be 'zurueck'
         $i.Devices[0].FristBis | Should -BeNullOrEmpty
     }
+    It 'steht der Patchstand schon auf frist, fehlt aber nichts oder kennt der Katalog den Build nicht, wird er neu berechnet' {
+        $d1 = & $script:Dev '10.0.26200.10248'; $d1.Patchstand = 'frist'
+        $d2 = & $script:Dev '10.0.22631.1'; $d2.Patchstand = 'frist'
+        $i = & $script:Inv @($d1, $d2)
+        (@($i.Devices | ForEach-Object { "$($_.Patchstand)/$($_.Zustand)" }) -join ',') | Should -Be 'aktuell/aktuell,unbekannt/unbekannt'
+    }
+    It 'Export und Textfilter lassen die versteckte Spalte TenantKey aus' {
+        $ui = [IO.File]::ReadAllText((Join-Path $script:Root 'Functions\UI-WinUpdates.ps1'))
+        $ui | Should -Match '-ExcludeProperty Key, TenantKey,'
+        $ui | Should -Match "-notin 'Key', 'TenantKey', 'Id'"
+    }
     It 'Geraet ohne das Feld Zustand: aus Patchstand und OhneSync abgeleitet' {
         Get-HUWuStateOf ([pscustomobject]@{ Patchstand = 'zurueck'; OhneSync = $false }) | Should -Be 'ueberfaellig'
         Get-HUWuStateOf ([pscustomobject]@{ Patchstand = 'veraltet' }) | Should -Be 'ueberfaellig'
