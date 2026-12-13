@@ -27,6 +27,6 @@ Describe 'WIN-Updates: Geraeteliste einer Version (2.6.31)' {
         $m.Value | Should -Match '-eq \$script:WuView'
     }
     It 'der Hinweis nennt den Weg zurueck' {
-        $script:Ui | Should -Match 'links auf ''Geraete'' klicken zeigt wieder alle'
+        $script:Ui | Should -Match 'links auf ''Ger\$\(\[char\]0xE4\)te'' klicken zeigt wieder alle'
     }
 }

@@ -14,6 +14,7 @@
 $script:WuRaw = @{}          # Tenant -> @{ Inv; Time }
 $script:WuView = 'matrix'
 $script:WuDevFilter = ''     # Version, auf die die Geraeteliste eingeschraenkt ist (aus der Uebersicht)
+$script:WuDevTenant = ''     # dazu der Tenant (Schluessel) der Zeile, aus der der Doppelklick kam
 $script:WuRows = @()
 $script:WuGroups = @{}       # Key (Art|name) -> zusammengefasster Eintrag (Ringe und Profile)
 $script:WuSelKey = ''        # markierter Eintrag in Ringe und Profile
@@ -128,18 +129,23 @@ function Get-HUWuTenantNames {
 # Vorfilter (Haken oben): Patchstand, Sync, Besitz, Windows 10
 function Test-HUWuDeviceFilter($D) {
     $c = $script:Controls
-    $ps = switch ("$($D.Patchstand)") { 'veraltet' { $c['chkWuOld'] } 'zurueck' { $c['chkWuBehind'] } 'frist' { $c['chkWuGrace'] } 'aktuell' { $c['chkWuCurrent'] } default { $c['chkWuUnknown'] } }
-    if (-not $ps.IsChecked) { return $false }
-    if ($c['chkWuStale'].IsChecked -and -not $D.OhneSync) { return $false }
-    if ($c['chkWuActive'].IsChecked -and $D.OhneSync) { return $false }
+    $n = $script:HUWuStateChecks["$(Get-HUWuStateOf $D)"]; if (-not $n) { $n = 'chkWuUnknown' }
+    if (-not $c[$n].IsChecked) { return $false }
     if ($c['chkWuCompany'].IsChecked -and "$($D.Besitz)" -ne 'company') { return $false }
     if ($c['chkWuWin10'].IsChecked -and "$($D.Version)" -notlike 'Windows 10*') { return $false }
     return $true
 }
 
-# Anzeige des Patchstands (intern: aktuell | frist | zurueck | veraltet | unbekannt)
-function Get-HUWuPatchText([string]$P) {
-    switch ($P) { 'zurueck' { return '1 Update fehlt' } 'frist' { return 'in der Frist' } 'veraltet' { return 'veraltet (2+ fehlen)' } default { return $P } }
+# Haken je Zustand (Schluessel aus Get-HUWuStates im Kern). Neuer Zustand: hier und in der XAML einen Haken ergaenzen.
+$script:HUWuStateChecks = [ordered]@{ ueberfaellig = 'chkWuOld'; frist = 'chkWuGrace'; aktuell = 'chkWuCurrent'; keinsync = 'chkWuNoSync'; unbekannt = 'chkWuUnknown' }
+
+# Spalte "Frist" der Geraeteliste: bis wann die Frist laeuft bzw. seit wann sie um ist
+function Get-HUWuDueText($D) {
+    switch ("$(Get-HUWuStateOf $D)") {
+        'frist' { if ($D.PSObject.Properties['FristBis'] -and $D.FristBis) { return "bis $(([datetime]$D.FristBis).ToString('dd.MM.yyyy'))" } }
+        'ueberfaellig' { if ($D.PSObject.Properties['UeberfaelligTage'] -and $null -ne $D.UeberfaelligTage) { return "um seit $([int]$D.UeberfaelligTage) T." } }
+    }
+    return ''
 }
 
 # Zeilen -> DataTable; Spalten mit nur ganzen Zahlen werden Int32 (richtige Sortierung). -1 bei Fehlende Updates = unbekannt
@@ -167,7 +173,12 @@ function ConvertTo-HUWuDataTable([object[]]$Rows) {
 
 # Wert einer Zeile (DataRowView) lesen
 function Get-HUWuCell($Item, [string]$Name) {
-    if ($Item -is [System.Data.DataRowView]) { if ($Item.Row.Table.Columns.Contains($Name)) { return "$($Item[$Name])" }; return $null }
+    if ($Item -is [System.Data.DataRowView]) {
+        if ($Item.Row.Table.Columns.Contains($Name)) { return "$($Item[$Name])" }
+        # Spalten mit Umlaut oder Sonderzeichen heissen intern c0, c1 ... (074 B8) - dann ueber die Ueberschrift suchen
+        foreach ($col in $Item.Row.Table.Columns) { if ([string]::Equals("$($col.Caption)", $Name, [StringComparison]::Ordinal)) { return "$($Item[$col.ColumnName])" } }
+        return $null
+    }
     if ($Item -and $Item.PSObject.Properties[$Name]) { return "$($Item.$Name)" }
     return $null
 }
@@ -180,6 +191,140 @@ function Test-HUWuDriverFilter($D) {
     if ($c['chkDrvApplicable'].IsChecked -and [int]$D.Geraete -le 0) { return $false }
     if ($c['chkDrvRecent'].IsChecked -and "$($D.Datum)" -and "$($D.Datum)" -lt (Get-Date).AddMonths(-12).ToString('yyyy-MM-dd')) { return $false }
     return $true
+}
+
+# Kopf eines Tenants (Uebersicht und Geraeteliste): Satz zum neuesten Sicherheitsupdate und zur Frist, darunter je Zustand eine Kachel.
+# Namen, Farben und Hilfetexte kommen aus Get-HUWuStates im Kern.
+function New-HUWuTenantHead($Inv, [hashtable]$Names) {
+    $ae = [char]0xE4; $ue = [char]0xFC
+    $s = Get-HUWuSummary $Inv
+    $sp = New-Object System.Windows.Controls.StackPanel
+    $bd = New-Object System.Windows.Controls.Border
+    $bd.Background = Get-HUBrush '#2D2D30' 'Bg'; $bd.CornerRadius = [System.Windows.CornerRadius]::new(6)
+    $bd.Padding = [System.Windows.Thickness]::new(14, 10, 14, 10); $bd.Margin = [System.Windows.Thickness]::new(0, 0, 0, 8)
+    $in = New-Object System.Windows.Controls.StackPanel
+    # neuestes Sicherheitsupdate der haeufigsten Version
+    $top = @(@($Inv.Devices) | Group-Object Version | Sort-Object Count -Descending | Select-Object -First 1)[0]
+    $lt = ''; if ($top -and $Inv.Catalog) { $b0 = @($top.Group)[0].BuildNr; if ($b0) { $lt = "$(Get-HUWuLatestText $Inv.Catalog ([int]$b0))" } }
+    $dat = ''; if ($lt -match 'vom (\d{2}\.\d{2}\.\d{4})$') { $dat = $Matches[1] }
+    $tn = "$(if ($Names.ContainsKey("$($Inv.Tenant)")) { $Names["$($Inv.Tenant)"] } else { $Inv.Tenant })"
+    $t0 = New-Object System.Windows.Controls.TextBlock; $t0.FontSize = 11; $t0.Foreground = Get-HUBrush '#AAAAAA' 'Fg'; $t0.Text = $tn
+    $t1 = New-Object System.Windows.Controls.TextBlock; $t1.FontSize = 15; $t1.FontWeight = 'SemiBold'; $t1.Foreground = Get-HUBrush '#FFFFFF' 'Fg'; $t1.TextWrapping = 'Wrap'
+    $t1.Text = "$(if ($dat) { "Neuestes Sicherheitsupdate vom ${dat}: " })$([int]$s.States['aktuell']) von $($s.Total) Ger${ae}ten sind aktuell"
+    $t2 = New-Object System.Windows.Controls.TextBlock; $t2.FontSize = 12; $t2.Foreground = Get-HUBrush '#AAAAAA' 'Fg'; $t2.TextWrapping = 'Wrap'; $t2.Margin = [System.Windows.Thickness]::new(0, 2, 0, 0)
+    $fr = $(if ($Inv.PSObject.Properties['Frist'] -and $Inv.Frist) { "$($Inv.Frist.Days) Tage laut $($Inv.Frist.Source)" } else { '' })
+    $t2.Text = $(if ($s.Due) { "Frist l${ae}uft bis $(([datetime]$s.Due).ToString('dd.MM.'))$(if ($fr) { " ($fr)" }). Danach gelten Ger${ae}te ohne dieses Update als ${ue}berf${ae}llig." }
+        elseif ($fr) { "Frist je Update: $fr. Derzeit l${ae}uft f${ue}r kein Ger${ae}t eine Frist." } else { '' })
+    $t2.ToolTip = "Die Frist kommt aus dem zugewiesenen Update-Ring: Aufschub + Frist + Nachfrist f${ue}r Qualit${ae}tsupdates, gerechnet ab dem Erscheinen des Updates. Bei mehreren Ringen gilt der l${ae}ngste, ohne zugewiesenen Ring gelten 10 Tage."
+    [void]$in.Children.Add($t0); [void]$in.Children.Add($t1); if ($t2.Text) { [void]$in.Children.Add($t2) }
+    $bd.Child = $in; [void]$sp.Children.Add($bd)
+    # Kacheln je Zustand
+    $row = New-Object System.Windows.Controls.WrapPanel; $row.Margin = [System.Windows.Thickness]::new(0, 0, 0, 4)
+    foreach ($st in @(Get-HUWuStates)) {
+        $z = [int]$s.States[$st.Key]
+        if ($st.Key -eq 'unbekannt' -and -not $z) { continue }
+        $g = New-Object System.Windows.Controls.Grid; $g.Width = 168; $g.Margin = [System.Windows.Thickness]::new(0, 0, 10, 6); $g.ToolTip = "$($st.Name): $($st.Tip)"
+        $bg = New-Object System.Windows.Controls.Border; $bg.Background = Get-HUBrush '#2D2D30' 'Bg'; $bg.CornerRadius = [System.Windows.CornerRadius]::new(6)
+        $tint = New-Object System.Windows.Controls.Border; $tint.Background = Get-HUBrush "$($st.Accent)" 'Fg'; $tint.Opacity = 0.16; $tint.CornerRadius = [System.Windows.CornerRadius]::new(6)
+        $k = New-Object System.Windows.Controls.StackPanel; $k.Margin = [System.Windows.Thickness]::new(12, 8, 12, 8)
+        $lb = New-Object System.Windows.Controls.TextBlock; $lb.FontSize = 12; $lb.Foreground = Get-HUBrush "$($st.Accent)" 'Fg'; $lb.Text = "$($st.Name)"
+        $nb = New-Object System.Windows.Controls.TextBlock; $nb.FontSize = 24; $nb.FontWeight = 'Bold'; $nb.Foreground = Get-HUBrush "$($st.Accent)" 'Fg'; $nb.Text = "$z"
+        [void]$k.Children.Add($lb); [void]$k.Children.Add($nb)
+        [void]$g.Children.Add($bg); [void]$g.Children.Add($tint); [void]$g.Children.Add($k)
+        [void]$row.Children.Add($g)
+    }
+    [void]$sp.Children.Add($row)
+    return $sp
+}
+
+# Balken je Windows-Version eines Tenants: ein Abschnitt je Zustand, so breit wie sein Anteil, mit der Zahl darin.
+# $Rows = Zeilen aus Get-HUWuMatrix (schon gefiltert). Klick auf eine Zeile zeigt deren Geraete.
+function New-HUWuVersionBars([object[]]$Rows, [string]$TenantKey) {
+    $ae = [char]0xE4
+    $states = @(Get-HUWuStates)
+    $sp = New-Object System.Windows.Controls.StackPanel; $sp.Margin = [System.Windows.Thickness]::new(0, 2, 0, 14)
+    $mk = {
+        $g = New-Object System.Windows.Controls.Grid
+        foreach ($w in 250, -1, 70) { $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = $(if ($w -lt 0) { [System.Windows.GridLength]::new(1.0, [System.Windows.GridUnitType]::Star) } else { [System.Windows.GridLength]::new([double]$w) }); $g.ColumnDefinitions.Add($cd) }
+        $g
+    }
+    # Kopfzeile mit Legende
+    $h = & $mk; $h.Margin = [System.Windows.Thickness]::new(0, 0, 0, 4)
+    $h1 = New-Object System.Windows.Controls.TextBlock; $h1.Text = 'Version'; $h1.FontSize = 11; $h1.Foreground = Get-HUBrush '#AAAAAA' 'Fg'
+    $h2 = New-Object System.Windows.Controls.TextBlock; $h2.FontSize = 11
+    foreach ($st in $states) {
+        $r = New-Object System.Windows.Documents.Run "$([char]0x25A0) $($st.Name)   "; $r.Foreground = Get-HUBrush "$($st.Accent)" 'Fg'; [void]$h2.Inlines.Add($r)
+    }
+    $h3 = New-Object System.Windows.Controls.TextBlock; $h3.Text = "Ger${ae}te"; $h3.FontSize = 11; $h3.Foreground = Get-HUBrush '#AAAAAA' 'Fg'; $h3.HorizontalAlignment = 'Right'
+    [System.Windows.Controls.Grid]::SetColumn($h2, 1); [System.Windows.Controls.Grid]::SetColumn($h3, 2)
+    [void]$h.Children.Add($h1); [void]$h.Children.Add($h2); [void]$h.Children.Add($h3); [void]$sp.Children.Add($h)
+    foreach ($r in @($Rows | Where-Object { $_ -and "$($_.TenantKey)" -eq $TenantKey })) {
+        $line = New-Object System.Windows.Controls.Border; $line.Background = [System.Windows.Media.Brushes]::Transparent; $line.Padding = [System.Windows.Thickness]::new(0, 3, 0, 3)
+        $line.Cursor = [System.Windows.Input.Cursors]::Hand; $line.Tag = "$TenantKey`t$($r.Version)"
+        $tot = [int]$r.Geraete
+        $tip = @("$($r.Version): $tot Ger${ae}te") + @(foreach ($st in $states) { "$($st.Name): $([int]$r.($st.Name))" }) + @($(if ("$($r.'Neuester Patch')") { "Neuester Patch: $($r.'Neuester Patch')" }), "Support: $($r.Support)", "Klick zeigt die Ger${ae}te dieser Zeile.") | Where-Object { $_ }
+        $line.ToolTip = ($tip -join "`n")
+        $g = & $mk
+        $v = New-Object System.Windows.Controls.TextBlock; $v.Text = "$($r.Version)"; $v.FontSize = 12; $v.FontWeight = 'SemiBold'; $v.Foreground = Get-HUBrush '#E0E0E0' 'Fg'; $v.VerticalAlignment = 'Center'; $v.TextTrimming = 'CharacterEllipsis'
+        $bar = New-Object System.Windows.Controls.Grid; $bar.Height = 22
+        if ("$($r.Support)" -like 'abgelaufen*') {
+            $seg = New-Object System.Windows.Controls.Border; $seg.Background = Get-HUBrush '#EF9A9A' 'Fg'
+            $tx = New-Object System.Windows.Controls.TextBlock; $tx.Text = 'Version ohne Support'; $tx.FontSize = 11; $tx.Foreground = Get-HUBrush '#1E1E1E' 'Bg'; $tx.VerticalAlignment = 'Center'; $tx.Margin = [System.Windows.Thickness]::new(6, 0, 0, 0)
+            $seg.Child = $tx; [void]$bar.Children.Add($seg)
+        } else {
+            foreach ($st in $states) {
+                $z = [int]$r.($st.Name)
+                if ($z -le 0) { continue }
+                $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = [System.Windows.GridLength]::new([double]$z, [System.Windows.GridUnitType]::Star)
+                $bar.ColumnDefinitions.Add($cd)
+                $seg = New-Object System.Windows.Controls.Border; $seg.Background = Get-HUBrush "$($st.Accent)" 'Fg'; $seg.ClipToBounds = $true
+                $tx = New-Object System.Windows.Controls.TextBlock; $tx.Text = "$z"; $tx.FontSize = 11; $tx.Foreground = Get-HUBrush '#1E1E1E' 'Bg'; $tx.VerticalAlignment = 'Center'; $tx.Margin = [System.Windows.Thickness]::new(6, 0, 0, 0)
+                $seg.Child = $tx
+                [System.Windows.Controls.Grid]::SetColumn($seg, $bar.ColumnDefinitions.Count - 1); [void]$bar.Children.Add($seg)
+            }
+        }
+        $n = New-Object System.Windows.Controls.TextBlock; $n.Text = "$tot"; $n.FontSize = 12; $n.FontWeight = 'SemiBold'; $n.Foreground = Get-HUBrush '#E0E0E0' 'Fg'; $n.HorizontalAlignment = 'Right'; $n.VerticalAlignment = 'Center'
+        [System.Windows.Controls.Grid]::SetColumn($bar, 1); [System.Windows.Controls.Grid]::SetColumn($n, 2)
+        [void]$g.Children.Add($v); [void]$g.Children.Add($bar); [void]$g.Children.Add($n)
+        $line.Child = $g
+        $line.Add_MouseLeftButtonUp({
+                param($s, $e)
+                $p = "$($s.Tag)" -split "`t", 2
+                if ($p.Count -lt 2) { return }
+                # links "Geraete" markieren; das Markieren leert die Einschraenkung, deshalb wird sie danach gesetzt
+                $script:WuView = 'devices'; Select-HUWuView 'devices'
+                $script:WuDevFilter = $p[1]; $script:WuDevTenant = $p[0]
+                Update-HUWuView
+            })
+        [void]$sp.Children.Add($line)
+    }
+    return $sp
+}
+
+# Uebersicht (statt der Tabelle): je Tenant Kopf, Kacheln und Balken je Version. Geraeteliste: nur Kopf und Kacheln ueber der Tabelle.
+function Update-HUWuHead([object[]]$Invs, [hashtable]$Names, [object[]]$Rows = @()) {
+    $c = $script:Controls
+    $pn = $c['pnlWuHead']; $ov = $c['pnlWuOver']; $sv = $c['svWuOver']
+    if (-not $pn -or -not $ov -or -not $sv) { return }
+    $pn.Children.Clear(); $ov.Children.Clear()
+    $list = @($Invs | Where-Object { $_ -and @($_.Devices).Count })
+    $matrix = ($script:WuView -eq 'matrix')
+    $sv.Visibility = $(if ($matrix) { 'Visible' } else { 'Collapsed' })
+    $c['gridWu'].Visibility = $(if ($matrix) { 'Collapsed' } else { 'Visible' })
+    $pn.Visibility = $(if ($script:WuView -eq 'devices' -and $list.Count) { 'Visible' } else { 'Collapsed' })
+    if ($matrix) {
+        if (-not $list.Count) {
+            $t = New-Object System.Windows.Controls.TextBlock; $t.Text = 'Keine Daten zu dieser Auswahl.'; $t.Foreground = Get-HUBrush '#AAAAAA' 'Fg'; $t.Margin = [System.Windows.Thickness]::new(0, 8, 0, 0)
+            [void]$ov.Children.Add($t); return
+        }
+        foreach ($i in $list) {
+            [void]$ov.Children.Add((New-HUWuTenantHead $i $Names))
+            [void]$ov.Children.Add((New-HUWuVersionBars @($Rows) "$($i.Tenant)"))
+        }
+    }
+    elseif ($script:WuView -eq 'devices') {
+        foreach ($i in $list) { $h = New-HUWuTenantHead $i $Names; $h.Margin = [System.Windows.Thickness]::new(0, 0, 16, 0); [void]$pn.Children.Add($h) }
+    }
 }
 
 # Liste links (je Tenant Ampel und Kurzfassung) und Tabelle rechts neu aufbauen
@@ -214,11 +359,12 @@ function Update-HUWuView {
     $rows = @()
     # Frist je Tenant (Tage und woher), fuer die Hinweiszeilen
     $ft = (@($invs | Where-Object { $_.PSObject.Properties['Frist'] -and $_.Frist } | ForEach-Object { "$($names[$_.Tenant]) $($_.Frist.Days) T. ($($_.Frist.Source))" }) -join '; ')
-    $fh = "In der Frist = es fehlen nur Sicherheitsupdates, die juenger sind als Aufschub, Frist und Nachfrist des laengsten zugewiesenen Rings$(if ($ft) { ": $ft" })."
+    $fh = "Frist je Tenant (Aufschub + Frist + Nachfrist des laengsten zugewiesenen Update-Rings, ohne Ring 10 Tage)$(if ($ft) { ": $ft" })."
+    $c['lblWuHint'].ToolTip = $fh
     switch ($script:WuView) {
         'matrix' {
             $c['lblWuTitle'].Text = "$([char]0xDC)bersicht: Windows-Versionen je Tenant"
-            $c['lblWuHint'].Text = "Je Zelle: Geraete (davon mit neuestem Sicherheitsupdate, dazu in der Frist). Farbe nach 'Im Plan %' (aktuell oder in der Frist): gruen ab 80 %, gelb ab 50 %, orange darunter, rot = Version ohne Support (kein Sicherheitspatch seit ueber 2,5 Monaten). $fh Doppelklick zeigt die Geraete dieser Version."
+            $c['lblWuHint'].Text = "Jedes Ger$([char]0xE4)t hat genau einen Zustand. Was ein Zustand bedeutet, zeigt der Hilfetext an den Kacheln. Die Haken gelten f$([char]0xFC)r Kacheln und Balken. Klick auf eine Version zeigt ihre Ger$([char]0xE4)te. Die Zahlen als Tabelle: Export."
             # Uebersicht mit denselben Vorfiltern wie die Geraeteliste
             $fi = @(foreach ($i in $invs) { [pscustomobject]@{ Tenant = $i.Tenant; Catalog = $i.Catalog; Devices = @(@($i.Devices) | Where-Object { Test-HUWuDeviceFilter $_ }); Policies = $i.Policies; Errors = $i.Errors; Frist = $(if ($i.PSObject.Properties['Frist']) { $i.Frist }) } })
             $rows = @(Get-HUWuMatrix $fi $names)
@@ -251,11 +397,13 @@ function Update-HUWuView {
             $rows = @($script:WuProgRows)
         }
         'devices' {
-            $c['lblWuTitle'].Text = "Ger$([char]0xE4)te$(if ($script:WuDevFilter) { ": $($script:WuDevFilter)" })"
-            $c['lblWuHint'].Text = "Patchstand: aktuell = neuestes Sicherheitsupdate des Builds, 1 Update fehlt = das neueste fehlt noch, veraltet = zwei oder mehr fehlen (ein ausserplanmaessiges Update zaehlt mit). $fh Fehlende Updates zeigt immer die echte Zahl, -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { "Nur diese Version - links auf 'Geraete' klicken zeigt wieder alle." })"
-            $rows = @($invs | ForEach-Object { @($_.Devices) } | Where-Object { (-not $script:WuDevFilter -or $_.Version -eq $script:WuDevFilter) -and (Test-HUWuDeviceFilter $_) } |
-                    ForEach-Object { [pscustomobject][ordered]@{ Tenant = $names[$_.Tenant]; Geraet = $_.Geraet; Benutzer = $_.Benutzer; Version = $_.Version; Build = $_.Build; Patchstand = (Get-HUWuPatchText $_.Patchstand); 'Fehlende Updates' = $(if ($null -ne $_.Fehlend) { [int]$_.Fehlend } else { -1 }); 'Letzter Sync' = $_.LetzterSync; Beitritt = $(if ($_.PSObject.Properties['Beitritt']) { $_.Beitritt } else { '' }); Besitz = $_.Besitz; Modell = $_.Modell } } |
-                    Sort-Object @{ e = { $_.'Fehlende Updates' }; Descending = $true }, Tenant, Geraet)
+            $ueb = Get-HUWuStateName 'ueberfaellig'   # Ueberfaellige zuerst
+            $dt = $(if ($script:WuDevTenant -and $names.ContainsKey($script:WuDevTenant)) { "$($names[$script:WuDevTenant])" } else { "$($script:WuDevTenant)" })
+            $c['lblWuTitle'].Text = "Ger$([char]0xE4)te$(if ($script:WuDevFilter) { ": $($script:WuDevFilter)$(if ($dt) { " ($dt)" })" })"
+            $c['lblWuHint'].Text = "Patchstand = Zustand des Ger$([char]0xE4)ts, die Bedeutung zeigt der Hilfetext an der Zeile. Frist = bis wann das fehlende Update installiert sein muss bzw. seit wie vielen Tagen die Frist um ist. Fehlende Updates: -1 = unbekannt. $(if ($script:WuDevFilter) { "Nur die Ger$([char]0xE4)te der gew$([char]0xE4)hlten Zeile - links auf 'Ger$([char]0xE4)te' klicken zeigt wieder alle." })"
+            $rows = @($invs | ForEach-Object { @($_.Devices) } | Where-Object { (-not $script:WuDevFilter -or $_.Version -eq $script:WuDevFilter) -and (-not $script:WuDevTenant -or "$($_.Tenant)" -eq $script:WuDevTenant) -and (Test-HUWuDeviceFilter $_) } |
+                    ForEach-Object { [pscustomobject][ordered]@{ Tenant = $names[$_.Tenant]; Geraet = $_.Geraet; Benutzer = $_.Benutzer; Version = $_.Version; Build = $_.Build; Patchstand = (Get-HUWuStateName (Get-HUWuStateOf $_)); Frist = (Get-HUWuDueText $_); 'Fehlende Updates' = $(if ($null -ne $_.Fehlend) { [int]$_.Fehlend } else { -1 }); 'Letzter Sync' = $_.LetzterSync; Beitritt = $(if ($_.PSObject.Properties['Beitritt']) { $_.Beitritt } else { '' }); Besitz = $_.Besitz; Modell = $_.Modell } } |
+                    Sort-Object @{ e = { if ($_.Patchstand -eq $ueb) { 0 } else { 1 } } }, @{ e = { $_.'Fehlende Updates' }; Descending = $true }, Tenant, Geraet)
         }
     }
     if ($script:WuView -eq 'drivers') {
@@ -268,8 +416,11 @@ function Update-HUWuView {
         }
     }
     # 074 B27: Text suchen statt Platzhalter ([ wuerde sonst einen Fehler werfen), versteckte Spalten auslassen
-    if ($f) { $rows = @($rows | Where-Object { $o = $_; @($o.PSObject.Properties | Where-Object { $_.Name -notin 'Key', 'Id', 'AsgList', 'Raw', 'Items', 'ProfilId' -and "$($_.Value)".IndexOf($f, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count }) }
+    if ($f) { $rows = @($rows | Where-Object { $o = $_; @($o.PSObject.Properties | Where-Object { $_.Name -notin 'Key', 'TenantKey', 'Id', 'AsgList', 'Raw', 'Items', 'ProfilId' -and "$($_.Value)".IndexOf($f, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count }) }
     $script:WuRows = $rows
+    # Kopf und Kacheln mit denselben Haken wie Balken und Geraeteliste, damit sich die Zahlen nicht widersprechen
+    $hi = @(foreach ($i in $invs) { [pscustomobject]@{ Tenant = $i.Tenant; Catalog = $i.Catalog; Devices = @(@($i.Devices) | Where-Object { Test-HUWuDeviceFilter $_ }); Frist = $(if ($i.PSObject.Properties['Frist']) { $i.Frist }) } })
+    Update-HUWuHead $hi $names $rows
     # DataTable statt PowerShell-Objekte: WPF kann dann per Klick auf den Spaltenkopf sortieren (Zahlen als Zahlen)
     $c['gridWu'].ItemsSource = (ConvertTo-HUWuDataTable $rows).DefaultView
     # Nach dem Umbenennen: der alte Name ist weg, der neue da -> Markierung zieht mit (scheitert es, bleibt sie beim alten)
@@ -314,7 +465,7 @@ function Show-HUWuDriverDetail($Row) {
 function Export-HUWuTable {
     $rows = @($script:WuRows)
     if (-not $rows.Count) { Show-HUMessage 'Keine Zeilen zum Speichern.' -Icon Info; return }
-    $rows = @($rows | Select-Object -Property * -ExcludeProperty Key, AsgList, Raw, Items)   # interne Spalten nicht mitspeichern
+    $rows = @($rows | Select-Object -Property * -ExcludeProperty Key, TenantKey, AsgList, Raw, Items)   # interne Spalten nicht mitspeichern
     # 074 B33: Werte, die mit = + - @ beginnen, wuerde Excel als Formel ausfuehren - mit ' entschaerfen
     foreach ($r in $rows) { foreach ($pp in @($r.PSObject.Properties)) { if ($pp.Value -is [string] -and $pp.Value -match '^\s*[=+\-@]') { $pp.Value = "'" + $pp.Value } } }
     if (-not (Get-Command Export-Excel -ErrorAction SilentlyContinue) -and (Get-Module -ListAvailable -Name ImportExcel)) { Import-Module ImportExcel -DisableNameChecking }
@@ -348,26 +499,38 @@ function Register-HUWinUpdateHandlers {
     $c['btnWuExport'].Add_Click({ Export-HUWuTable })
     $c['lstWuView'].Add_SelectionChanged({
             $it = $script:Controls['lstWuView'].SelectedItem
-            if ($it) { $script:WuView = "$($it.Tag)"; $script:WuDevFilter = ''; Update-HUWuView }
+            if ($it) { $script:WuView = "$($it.Tag)"; $script:WuDevFilter = ''; $script:WuDevTenant = ''; Update-HUWuView }
         })
     # Klick auf die schon markierte Ansicht loest kein SelectionChanged aus: dann die Einschraenkung auf eine Version aufheben
     $c['lstWuView'].Add_PreviewMouseLeftButtonUp({
             if (-not $script:WuDevFilter) { return }
             $it = $script:Controls['lstWuView'].SelectedItem
-            if ($it -and "$($it.Tag)" -eq $script:WuView) { $script:WuDevFilter = ''; Update-HUWuView }
+            if ($it -and "$($it.Tag)" -eq $script:WuView) { $script:WuDevFilter = ''; $script:WuDevTenant = ''; Update-HUWuView }
         })
     $c['txtWuFilter'].Add_TextChanged({
             $script:Controls['lblWuFilterHint'].Visibility = $(if ($script:Controls['txtWuFilter'].Text) { 'Collapsed' } else { 'Visible' })
             Update-HUWuView
         })
-    foreach ($n in 'chkWuOld', 'chkWuBehind', 'chkWuGrace', 'chkWuCurrent', 'chkWuUnknown', 'chkWuStale', 'chkWuActive', 'chkWuCompany', 'chkWuWin10', 'chkDrvReview', 'chkDrvApproved', 'chkDrvSuspended', 'chkDrvDeclined', 'chkDrvRecommended', 'chkDrvApplicable', 'chkDrvRecent') {
+    foreach ($n in 'chkWuOld', 'chkWuGrace', 'chkWuCurrent', 'chkWuNoSync', 'chkWuUnknown', 'chkWuCompany', 'chkWuWin10', 'chkDrvReview', 'chkDrvApproved', 'chkDrvSuspended', 'chkDrvDeclined', 'chkDrvRecommended', 'chkDrvApplicable', 'chkDrvRecent') {
         $c[$n].Add_Click({ Update-HUWuView })
     }
     $c['gridWu'].Add_AutoGeneratingColumn({
             param($s, $e)
-            if ("$($e.PropertyName)" -in 'Key') { $e.Cancel = $true; return }
+            if ("$($e.PropertyName)" -in 'Key', 'TenantKey') { $e.Cancel = $true; return }
             # Ueberschrift = Originalname (074 B8: interne Spaltennamen c0, c1 ... bei Sonderzeichen)
             try { $dv = $s.ItemsSource; if ($dv -is [System.Data.DataView] -and $dv.Table.Columns.Contains("$($e.PropertyName)")) { $e.Column.Header = $dv.Table.Columns["$($e.PropertyName)"].Caption } } catch { }
+            # Uebersicht: Spaltenkopf eines Zustands bekommt dessen Bedeutung als Hilfetext (Stil des Themes bleibt die Grundlage)
+            try {
+                if ($script:WuView -eq 'matrix') {
+                    foreach ($st in @(Get-HUWuStates)) {
+                        if (-not [string]::Equals("$($st.Name)", "$($e.Column.Header)", [StringComparison]::Ordinal)) { continue }
+                        $hs = $(if ($s.ColumnHeaderStyle) { New-Object System.Windows.Style ([System.Windows.Controls.Primitives.DataGridColumnHeader]), $s.ColumnHeaderStyle } else { New-Object System.Windows.Style ([System.Windows.Controls.Primitives.DataGridColumnHeader]) })
+                        $hs.Setters.Add((New-Object System.Windows.Setter ([System.Windows.FrameworkElement]::ToolTipProperty), "$($st.Tip)"))
+                        $e.Column.HeaderStyle = $hs
+                        break
+                    }
+                }
+            } catch { }
         })
     $c['gridWu'].Add_SelectionChanged({
             if ($script:WuView -ne 'policies') { return }
@@ -427,8 +590,9 @@ function Register-HUWinUpdateHandlers {
             if ($script:WuView -eq 'matrix' -and $ver) {
                 # links "Geraete" markieren (sonst bliebe "Uebersicht" markiert und ein Klick darauf taete nichts);
                 # das Markieren leert die Einschraenkung, deshalb wird sie danach gesetzt
+                $tk0 = "$(Get-HUWuCell $it 'TenantKey')"   # vor dem Wechsel lesen: danach ist die Zeile weg
                 $script:WuView = 'devices'; Select-HUWuView 'devices'
-                $script:WuDevFilter = $ver
+                $script:WuDevFilter = $ver; $script:WuDevTenant = $tk0
                 Update-HUWuView
             }
             elseif ($script:WuView -eq 'drivers' -and (Get-HUWuCell $it 'Treiber')) {
@@ -440,18 +604,28 @@ function Register-HUWinUpdateHandlers {
             $o = $e.Row.Item
             $col = '#E0E0E0'
             $ps = Get-HUWuCell $o 'Patchstand'; $hi = Get-HUWuCell $o 'Hinweis'; $tr = Get-HUWuCell $o 'Treiber'
-            $sup = Get-HUWuCell $o 'Support'; $pct = Get-HUWuCell $o 'Im Plan %'; if ($null -eq $pct) { $pct = Get-HUWuCell $o 'Aktuell %' }
+            $sup = Get-HUWuCell $o 'Support'
+            $tip = $null   # Zeilen werden wiederverwendet: Hilfetext immer neu setzen
             if ($null -ne $sup) {
-                # Uebersicht: abgelaufene Version rot, sonst nach Anteil der Geraete im Plan (aktuell oder in der Frist)
-                $p = 0; [void][int]::TryParse("$pct", [ref]$p)
-                $col = $(if ("$sup" -like 'abgelaufen*') { '#EF9A9A' } elseif ($p -ge 80) { '#A5D6A7' } elseif ($p -ge 50) { '#FFE082' } else { '#FFCC80' })
+                # Uebersicht: Version ohne Support rot, Zeile mit ueberfaelligen Geraeten orange, sonst neutral
+                $u = 0; [void][int]::TryParse("$(Get-HUWuCell $o (Get-HUWuStateName 'ueberfaellig'))", [ref]$u)
+                $col = $(if ("$sup" -like 'abgelaufen*') { '#EF9A9A' } elseif ($u -gt 0) { '#FFCC80' } else { '#E0E0E0' })
             }
             elseif ($null -ne (Get-HUWuCell $o 'Zustand')) { $zs = "$(Get-HUWuCell $o 'Zustand')"; $col = $(if ($zs -eq 'Fehler') { '#EF9A9A' } elseif ($zs -eq 'abgebrochen' -or "$(Get-HUWuCell $o 'Alarm')") { '#FFCC80' } else { '#E0E0E0' }) }
-            elseif ($null -ne $ps) { $col = $(if ($ps -like 'veraltet*') { '#EF9A9A' } elseif ($ps -like '1 Update*') { '#FFCC80' } elseif ($ps -eq 'unbekannt') { '#AAAAAA' } elseif ($ps -eq 'in der Frist') { '#90CAF9' } else { '#E0E0E0' }) }
+            elseif ($null -ne $ps) {
+                # Geraeteliste: Farbe und Hilfetext des Zustands kommen aus dem Kern (Get-HUWuStates)
+                foreach ($st in @(Get-HUWuStates)) { if ([string]::Equals("$($st.Name)", "$ps", [StringComparison]::Ordinal)) { $col = "$($st.Color)"; $tip = "$($st.Name): $($st.Tip)"; break } }
+            }
             elseif ($hi) { $col = '#FFCC80' }
             elseif ($tr -and "$(Get-HUWuCell $o 'Status')" -match 'pruefen') { $col = '#FFCC80' }
             $e.Row.Foreground = Get-HUBrush $col 'Fg'
+            $e.Row.ToolTip = $tip
         })
+    # Haken je Zustand: Beschriftung und Hilfetext aus dem Kern, damit sie ueberall gleich heissen
+    foreach ($st in @(Get-HUWuStates)) {
+        $n = $script:HUWuStateChecks["$($st.Key)"]
+        if ($n -and $c[$n]) { $c[$n].Content = "$($st.Name)"; $c[$n].ToolTip = "$($st.Tip)" }
+    }
 }
 
 # ============================================================================

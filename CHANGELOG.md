@@ -1,5 +1,33 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.37 (Testversion)
+
+### 🪟 WIN-Updates
+- **Übersicht neu aufgebaut:** Statt der Tabelle zeigt die Übersicht je Tenant auf einen Blick, ob etwas zu tun ist.
+  - Oben ein Satz zum neuesten Sicherheitsupdate: wie viele Geräte aktuell sind und bis wann die Frist läuft.
+  - Darunter je Zustand eine farbige Kachel mit der Zahl der Geräte.
+  - Je Windows-Version ein Balken mit den Anteilen der Zustände und den Zahlen darin. Eine Version ohne Support ist als solche markiert.
+  - Klick auf eine Version zeigt ihre Geräte.
+  - Die Zahlen als Tabelle liefert weiterhin "Export".
+- **Klare Zustände:** Jedes Gerät hat genau einen Zustand. Die Namen stehen überall gleich: in der Übersicht, in der Geräteliste, an den Haken und in der Kurzfassung links.
+  - Aktuell: Das neueste Sicherheitsupdate ist installiert.
+  - Frist läuft: Ein neues Update fehlt noch, die Frist aus dem Update-Ring ist nicht um. Nichts zu tun.
+  - Überfällig: Ein Update fehlt, obwohl die Frist um ist, und das Gerät meldet sich bei Intune.
+  - Kein Sync: Seit über 30 Tagen nicht bei Intune gemeldet. Zählt weder als aktuell noch als überfällig.
+  - Unbekannt: Die Windows-Version steht nicht im Update-Katalog.
+- **Bedeutung als Hilfetext:** Was ein Zustand heißt, steht an den Kacheln, an den Haken und an jeder Zeile der Geräteliste.
+- **Geräteliste:** Kopfsatz und Kacheln stehen auch über der Geräteliste. Die neue Spalte "Frist" zeigt je Gerät das Fristende oder seit wie vielen Tagen die Frist um ist. Überfällige Geräte stehen oben.
+- **Haken nach Zustand:** Über der Tabelle gibt es je Zustand einen Haken. "1 Update fehlt", "ohne Sync > 30 Tage" und "Sync in 30 Tagen" entfallen, "Kein Sync" ersetzt die beiden letzten.
+- **Ampel neu:** Rot wird ein Tenant nur noch durch überfällige Geräte (mehr als 10 % der Geräte mit Sync, mindestens 3). Gelb ab einem überfälligen Gerät oder wenn mehr als 10 % ohne Sync sind.
+
+### 🚧 Grenzen
+- **Frist je Tenant:** Es gilt der längste zugewiesene Ring. Welcher Ring für welches Gerät gilt, ist nicht bekannt.
+- **Pausen:** Eine Pause im Ring ist nicht eingerechnet.
+- **Kein Sync:** Gemeint ist der letzte Sync mit Intune, nicht die letzte Suche nach Updates.
+
+### ✅ Qualität
+- 41 neue Tests.
+
 ## v2.6.36 (Testversion)
 
 ### 🪟 WIN-Updates
