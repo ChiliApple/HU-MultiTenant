@@ -267,7 +267,6 @@ Describe 'WIN-Updates Zustand: Oberflaeche' {
         $script:Xaml | Should -Match '<ScrollViewer x:Name="svWuOver" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"'
         $script:Xaml | Should -Match '<StackPanel x:Name="pnlWuOver"'
         foreach ($fn in 'New-HUWuTenantHead', 'New-HUWuVersionBars', 'Update-HUWuHead') { $script:Ui | Should -Match "function $fn\(" }
-        $script:Ui | Should -Match '(?m)^    Update-HUWuHead \$invs \$names \$rows'
         $script:Ui | Should -Match "\`$c\['gridWu'\]\.Visibility = \`$\(if \(\`$matrix\) \{ 'Collapsed' \} else \{ 'Visible' \}\)"
     }
     It 'Kacheln und Balken nehmen Namen, Farbe und Hilfetext aus dem Kern, ein Klick auf eine Version zeigt ihre Geraete' {
@@ -278,6 +277,19 @@ Describe 'WIN-Updates Zustand: Oberflaeche' {
         $script:Ui | Should -Match "-like 'abgelaufen\*'\) \{"
         foreach ($x in @(Get-HUWuStates)) { "$($x.Accent)" | Should -Match '^#[0-9A-F]{6}$' }
         @(Get-HUWuStates | ForEach-Object { $_.Accent } | Select-Object -Unique).Count | Should -Be 5
+    }
+    It 'Hilfetexte mit kleinem ue im Satz (Variablennamen unterscheiden Gross und Klein nicht)' {
+        $kl = [string][char]0xFC; $gr = [string][char]0xDC
+        $alle = (@(Get-HUWuStates | ForEach-Object { $_.Tip }) -join ' ')
+        $alle | Should -MatchExactly "daf${kl}r"
+        $alle | Should -MatchExactly " ${kl}ber "
+        $alle | Should -Not -MatchExactly "[a-z ]${gr}[a-z]"
+    }
+    It 'Kopfsatz und Kachel zaehlen aktuell gleich und folgen denselben Haken wie die Balken' {
+        $script:Ui | Should -Match '\$\(\[int\]\$s\.States\[''aktuell''\]\) von \$\(\$s\.Total\)'
+        $script:Ui | Should -Not -Match '\$\(\$s\.Current\) von'
+        $script:Ui | Should -Match '(?m)^    Update-HUWuHead \$hi \$names \$rows'
+        $script:Ui | Should -Match '\$hi = @\(foreach \(\$i in \$invs\).*Test-HUWuDeviceFilter \$_'
     }
     It 'keine Prozentspalten mehr in der Uebersicht' {
         $m = @(Get-HUWuMatrix @([pscustomobject]@{ Tenant = 'a'; Catalog = @{}; Devices = @([pscustomobject]@{ Version = 'W'; BuildNr = 1; Patchstand = 'aktuell' }) }))

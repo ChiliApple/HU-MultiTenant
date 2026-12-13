@@ -210,7 +210,7 @@ function New-HUWuTenantHead($Inv, [hashtable]$Names) {
     $tn = "$(if ($Names.ContainsKey("$($Inv.Tenant)")) { $Names["$($Inv.Tenant)"] } else { $Inv.Tenant })"
     $t0 = New-Object System.Windows.Controls.TextBlock; $t0.FontSize = 11; $t0.Foreground = Get-HUBrush '#AAAAAA' 'Fg'; $t0.Text = $tn
     $t1 = New-Object System.Windows.Controls.TextBlock; $t1.FontSize = 15; $t1.FontWeight = 'SemiBold'; $t1.Foreground = Get-HUBrush '#FFFFFF' 'Fg'; $t1.TextWrapping = 'Wrap'
-    $t1.Text = "$(if ($dat) { "Neuestes Sicherheitsupdate vom ${dat}: " })$($s.Current) von $($s.Total) Ger${ae}ten sind aktuell"
+    $t1.Text = "$(if ($dat) { "Neuestes Sicherheitsupdate vom ${dat}: " })$([int]$s.States['aktuell']) von $($s.Total) Ger${ae}ten sind aktuell"
     $t2 = New-Object System.Windows.Controls.TextBlock; $t2.FontSize = 12; $t2.Foreground = Get-HUBrush '#AAAAAA' 'Fg'; $t2.TextWrapping = 'Wrap'; $t2.Margin = [System.Windows.Thickness]::new(0, 2, 0, 0)
     $fr = $(if ($Inv.PSObject.Properties['Frist'] -and $Inv.Frist) { "$($Inv.Frist.Days) Tage laut $($Inv.Frist.Source)" } else { '' })
     $t2.Text = $(if ($s.Due) { "Frist l${ae}uft bis $(([datetime]$s.Due).ToString('dd.MM.'))$(if ($fr) { " ($fr)" }). Danach gelten Ger${ae}te ohne dieses Update als ${ue}berf${ae}llig." }
@@ -314,7 +314,7 @@ function Update-HUWuHead([object[]]$Invs, [hashtable]$Names, [object[]]$Rows = @
     $pn.Visibility = $(if ($script:WuView -eq 'devices' -and $list.Count) { 'Visible' } else { 'Collapsed' })
     if ($matrix) {
         if (-not $list.Count) {
-            $t = New-Object System.Windows.Controls.TextBlock; $t.Text = 'Noch keine Daten - links Tenants anhaken.'; $t.Foreground = Get-HUBrush '#AAAAAA' 'Fg'; $t.Margin = [System.Windows.Thickness]::new(0, 8, 0, 0)
+            $t = New-Object System.Windows.Controls.TextBlock; $t.Text = 'Keine Daten zu dieser Auswahl.'; $t.Foreground = Get-HUBrush '#AAAAAA' 'Fg'; $t.Margin = [System.Windows.Thickness]::new(0, 8, 0, 0)
             [void]$ov.Children.Add($t); return
         }
         foreach ($i in $list) {
@@ -364,7 +364,7 @@ function Update-HUWuView {
     switch ($script:WuView) {
         'matrix' {
             $c['lblWuTitle'].Text = "$([char]0xDC)bersicht: Windows-Versionen je Tenant"
-            $c['lblWuHint'].Text = "Jedes Ger$([char]0xE4)t hat genau einen Zustand. Was ein Zustand bedeutet, zeigt der Hilfetext an den Zahlen und Balken. Klick auf eine Version zeigt ihre Ger$([char]0xE4)te. Die Zahlen als Tabelle: Export."
+            $c['lblWuHint'].Text = "Jedes Ger$([char]0xE4)t hat genau einen Zustand. Was ein Zustand bedeutet, zeigt der Hilfetext an den Kacheln. Die Haken gelten f$([char]0xFC)r Kacheln und Balken. Klick auf eine Version zeigt ihre Ger$([char]0xE4)te. Die Zahlen als Tabelle: Export."
             # Uebersicht mit denselben Vorfiltern wie die Geraeteliste
             $fi = @(foreach ($i in $invs) { [pscustomobject]@{ Tenant = $i.Tenant; Catalog = $i.Catalog; Devices = @(@($i.Devices) | Where-Object { Test-HUWuDeviceFilter $_ }); Policies = $i.Policies; Errors = $i.Errors; Frist = $(if ($i.PSObject.Properties['Frist']) { $i.Frist }) } })
             $rows = @(Get-HUWuMatrix $fi $names)
@@ -418,7 +418,9 @@ function Update-HUWuView {
     # 074 B27: Text suchen statt Platzhalter ([ wuerde sonst einen Fehler werfen), versteckte Spalten auslassen
     if ($f) { $rows = @($rows | Where-Object { $o = $_; @($o.PSObject.Properties | Where-Object { $_.Name -notin 'Key', 'TenantKey', 'Id', 'AsgList', 'Raw', 'Items', 'ProfilId' -and "$($_.Value)".IndexOf($f, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count }) }
     $script:WuRows = $rows
-    Update-HUWuHead $invs $names $rows
+    # Kopf und Kacheln mit denselben Haken wie Balken und Geraeteliste, damit sich die Zahlen nicht widersprechen
+    $hi = @(foreach ($i in $invs) { [pscustomobject]@{ Tenant = $i.Tenant; Catalog = $i.Catalog; Devices = @(@($i.Devices) | Where-Object { Test-HUWuDeviceFilter $_ }); Frist = $(if ($i.PSObject.Properties['Frist']) { $i.Frist }) } })
+    Update-HUWuHead $hi $names $rows
     # DataTable statt PowerShell-Objekte: WPF kann dann per Klick auf den Spaltenkopf sortieren (Zahlen als Zahlen)
     $c['gridWu'].ItemsSource = (ConvertTo-HUWuDataTable $rows).DefaultView
     # Nach dem Umbenennen: der alte Name ist weg, der neue da -> Markierung zieht mit (scheitert es, bleibt sie beim alten)
