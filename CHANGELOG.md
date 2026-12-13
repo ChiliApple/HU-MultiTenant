@@ -1,5 +1,21 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.32 (Testversion)
+
+### 🪟 WIN-Updates
+- **Fortschritt je Profil:** Unter "Ringe und Profile" liest der neue Knopf "Fortschritt laden" aus den Intune-Berichten, wie weit Feature-Updates, Treiber-Richtlinien und Expedites sind. Das Ergebnis steht in der neuen Spalte Fortschritt.
+  - Feature-Update: offene Geräte und Fehler aus dem Bericht, dazu wie viele Geräte im Tenant die Zielversion oder eine neuere schon haben. Diese Zahl kommt aus der Geräteliste, weil der Bericht fertige Geräte nicht nennt.
+  - Treiber-Richtlinie und Expedite: fertig, läuft, Fehler.
+  - "keine Daten im Bericht" heißt nicht 0, zum Beispiel bei einem Profil ohne Zuweisung oder ohne Windows-Diagnosedaten.
+  - Ein Leserecht genügt. Je Tenant dauert das Lesen bis zu einer halben Minute, deshalb ein eigener Knopf.
+- **Offene Geräte eines Feature-Updates:** Im Bereich unten zeigt "Offene Geräte zeigen ..." je Gerät Zustand, Schritt, die Version jetzt, das Ziel, den Stand der Meldung, Alarm und Empfehlung.
+  - Die Liste lässt sich filtern, sortieren und exportieren. Ein Klick auf eine Ansicht links führt zurück.
+  - Benutzernamen werden nicht abgefragt.
+
+### 🚧 Grenzen
+- **Berichte hinken nach:** Intune aktualisiert die Berichte verzögert. Die Spalte "Stand vom" zeigt je Gerät, von wann die Meldung ist.
+- **"Auf Zielversion" gilt für den ganzen Tenant:** Die Zahl zählt alle Windows-Geräte des Tenants, nicht nur die Geräte der zugewiesenen Gruppen.
+
 ## v2.6.31 (Testversion)
 
 ### 🪟 WIN-Updates

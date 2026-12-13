@@ -313,7 +313,7 @@ function ConvertTo-HUWuPolicyRow([string]$Tenant, [string]$Art, $O, [object[]]$A
             $z = '?'; try { $z = "$((ConvertFrom-HUAssignment ([pscustomobject]@{ target = $a.target; intent = ''; settings = $null }) $Names).Ziel)" } catch { }
             [pscustomobject]@{ Key = (Get-HUWuTargetKey $a.target); Ziel = $z }
         })
-    return [pscustomobject]@{ Tenant = $Tenant; Art = $Art; Name = $name; Einstellung = $set; Pause = $pause; Zuweisung = (Get-HUWuAssignText $Asg $Names); Hinweis = $warn; Id = "$($O.id)"; AsgList = $al; Raw = $O }
+    return [pscustomobject]@{ Tenant = $Tenant; Art = $Art; Name = $name; Einstellung = $set; Pause = $pause; Zuweisung = (Get-HUWuAssignText $Asg $Names); Hinweis = $warn; Id = "$($O.id)"; AsgList = $al; Raw = $O; Fortschritt = '' }
 }
 
 function Update-HUWuDriverPolicyRow($Row, [object[]]$Drivers) {
@@ -861,6 +861,170 @@ function Remove-HUWuProfile {
     return $f
 }
 
+# ============================================================================
+# Fortschritt (2.6.32): Intune-Exportberichte. Ein Leserecht genuegt (DeviceManagementConfiguration.Read.All).
+# Quelle: https://learn.microsoft.com/en-us/intune/intune-service/fundamentals/reports-export-graph-available-reports
+# Erfahrung: Der Geraetebericht eines Feature-Updates nennt nur offene Geraete und hinkt nach - wer die Zielversion
+# schon hat, steht nicht darin. "Auf Zielversion" kommt deshalb aus der Geraeteliste (Build je Geraet).
+# ============================================================================
+$script:HUWuSummaryReports = @{ 'Feature-Update' = 'FeatureUpdatePolicyStatusSummary'; 'Treiber-Update' = 'DriverUpdatePolicyStatusSummary'; 'Expedite' = 'QualityUpdatePolicyStatusSummary' }
+function Get-HUWuSummaryReportName([string]$Art) { if ($script:HUWuSummaryReports.ContainsKey($Art)) { return "$($script:HUWuSummaryReports[$Art])" }; return '' }
+
+# Spalten des Geraeteberichts (ohne Benutzer)
+$script:HUWuDeviceStateSelect = @('PolicyId', 'DeviceId', 'DeviceName', 'AggregateState', 'CurrentDeviceUpdateStatus', 'CurrentDeviceUpdateSubstatus', 'FeatureUpdateVersion',
+    'LatestAlertMessage', 'LatestAlertMessageDescription', 'LatestAlertRecommendedAction', 'EventDateTimeUTC')
+function Get-HUWuDeviceStateSelect { return @($script:HUWuDeviceStateSelect) }
+
+# Inhalt der Berichtsdatei (JSON mit "values") -> Zeilen. Unlesbares wirft.
+function ConvertFrom-HUWuReportJson([string]$Json) {
+    $t = "$Json".Trim()
+    if (-not $t.StartsWith('{')) { throw 'Bericht hat kein erwartetes Format (kein JSON-Objekt)' }
+    $j = $t | ConvertFrom-Json
+    if (-not $j -or -not $j.PSObject.Properties['values']) { throw 'Bericht hat kein erwartetes Format ("values" fehlt)' }
+    return @($j.values | Where-Object { $_ })
+}
+
+# Exportbericht lesen: Auftrag anlegen, auf "completed" warten, ZIP laden, JSON lesen. Rueckgabe: Zeilen.
+# Die Adresse der Datei ist vorab signiert - sie wird ohne Token geladen und nie protokolliert.
+function Get-HUWuReport {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$TenantKey, [Parameter(Mandatory)]$Settings, [Parameter(Mandatory)][string]$ReportName,
+        [string]$Filter = '', [string[]]$Select = @(), [ValidateRange(10, 600)][int]$TimeoutSec = 120)
+    if ($ReportName -notmatch '^[A-Za-z]{3,80}$') { throw "Berichtsname '$ReportName' ungueltig" }
+    $body = @{ reportName = $ReportName; format = 'json' }
+    if ($Filter) { $body.filter = $Filter }
+    if (@($Select).Count) { $body.select = @($Select) }
+    $job = Invoke-HUIntuneGraph -TenantKey $TenantKey -Settings $Settings -Endpoint '/deviceManagement/reports/exportJobs' -Method POST -Body $body
+    $id = "$($job.id)"
+    if (-not $id) { throw "Bericht $ReportName`: Intune hat keinen Auftrag angelegt" }
+    if ($id -match "['/\\?#\s]") { throw "Bericht $ReportName`: unerwartete Auftragskennung" }
+    $end = (Get-Date).AddSeconds($TimeoutSec)
+    while ("$($job.status)" -notin 'completed', 'failed') {
+        if ((Get-Date) -gt $end) { throw "Bericht $ReportName`: nach $TimeoutSec s nicht fertig" }
+        Start-Sleep -Seconds 2
+        $job = Invoke-HUIntuneGraph -TenantKey $TenantKey -Settings $Settings -Endpoint "/deviceManagement/reports/exportJobs('$id')"
+    }
+    if ("$($job.status)" -ne 'completed' -or -not "$($job.url)") { throw "Bericht $ReportName`: Intune meldet '$($job.status)'" }
+    $zip = Join-Path ([IO.Path]::GetTempPath()) ("HU-Bericht-" + [guid]::NewGuid().ToString('N') + '.zip')
+    try {
+        Invoke-WebRequest -Uri "$($job.url)" -OutFile $zip -UseBasicParsing -TimeoutSec $TimeoutSec -ErrorAction Stop
+        return @(Read-HUWuReportZip $zip)
+    } catch {
+        # die Adresse (mit Signatur) gehoert nicht ins Protokoll
+        throw "Bericht $ReportName`: $(("$($_.Exception.Message)" -replace 'https?://\S+', '<Adresse>'))"
+    } finally { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
+}
+
+# Erste JSON-Datei aus dem ZIP eines Exportberichts -> Zeilen (hoechstens 50 MB entpackt)
+function Read-HUWuReportZip([string]$Path) {
+    try { Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop } catch { }
+    $z = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $e = @($z.Entries | Where-Object { $_.Name -like '*.json' } | Select-Object -First 1)[0]
+        if (-not $e) { throw 'Bericht enthaelt keine JSON-Datei' }
+        if ($e.Length -gt 50MB) { throw "Bericht ist zu gross ($([int]($e.Length / 1MB)) MB)" }
+        $s = $e.Open()
+        try { $rd = New-Object IO.StreamReader($s, [Text.Encoding]::UTF8); $txt = $rd.ReadToEnd() } finally { $s.Dispose() }
+        return @(ConvertFrom-HUWuReportJson $txt)
+    } finally { $z.Dispose() }
+}
+
+# Fehlertext eines Berichtsabrufs fuer Protokoll und Spalte (nur lesen - kein Angebot, ein Schreibrecht zu erteilen)
+function Get-HUWuReportErrorText([string]$Message) {
+    $m = "$Message"
+    if ($m -match '403|Forbidden|Authorization') { return 'Berechtigung fehlt (DeviceManagementConfiguration.Read.All)' }
+    if ($m -match '429|Too ?Many') { return 'Intune drosselt gerade (429) - spaeter noch einmal' }
+    if ($m.Length -gt 160) { $m = $m.Substring(0, 160) + ' ...' }
+    return $m
+}
+
+# Zielversion ('Windows 11, version 26H2') -> Build (0 = unbekannt). Erst die feste Liste, dann der Katalog.
+function Get-HUWuTargetBuild([string]$VersionText, [hashtable]$Catalog = $null) {
+    $tok = @(Get-HUWuVersionTokens $VersionText | Select-Object -First 1)[0]
+    if (-not $tok) { return 0 }
+    $w10 = ("$VersionText" -match '(?i)windows\s*10')
+    foreach ($b in @($script:HUWuBuilds.Keys | Sort-Object -Descending)) {
+        $x = $script:HUWuBuilds[$b]
+        if ("$($x[1])" -eq $tok -and (("$($x[0])" -eq 'Windows 10') -eq $w10)) { return [int]$b }
+    }
+    if ($Catalog) {
+        foreach ($b in @($Catalog.Keys | Sort-Object -Descending)) {
+            if (([int]$b -lt 22000) -ne $w10) { continue }
+            if (@(@($Catalog[$b]) | Where-Object { $_ -and "$($_.VersionName)".ToUpper() -eq $tok }).Count) { return [int]$b }
+        }
+    }
+    return 0
+}
+
+# Zahl aus einer Berichtszeile (fehlt die Spalte: $null)
+function Get-HUWuReportInt($Row, [string]$Name) {
+    if (-not $Row -or -not $Row.PSObject.Properties[$Name]) { return $null }
+    $n = 0; if ([int]::TryParse("$($Row.$Name)", [ref]$n)) { return $n }
+    return $null
+}
+
+# Spalte "Fortschritt" der Ringe und Profile setzen. Sums: Art -> Zeilen des Summenberichts ODER Fehlertext;
+# $null = noch nicht geladen (Spalte bleibt leer). Fehlt eine Richtlinie im Bericht, steht "keine Daten" - nicht 0.
+function Set-HUWuProgress([object[]]$Policies, $Sums, [object[]]$Devices = @(), [hashtable]$Catalog = $null) {
+    foreach ($p in @($Policies | Where-Object { $_ })) {
+        if (-not $p.PSObject.Properties['Fortschritt']) { $p | Add-Member -NotePropertyName Fortschritt -NotePropertyValue '' -Force }
+        $p.Fortschritt = ''
+        if (-not (Get-HUWuSummaryReportName "$($p.Art)")) { continue }
+        if ($null -eq $Sums -or -not $Sums.ContainsKey("$($p.Art)")) { continue }
+        $rows = $Sums["$($p.Art)"]
+        if ($rows -is [string]) { $p.Fortschritt = "nicht lesbar: $rows"; continue }
+        $r = @(@($rows) | Where-Object { $_ -and "$($_.PolicyId)" -eq "$($p.Id)" } | Select-Object -First 1)[0]
+        $txt = ''
+        if (-not $r) { $txt = 'keine Daten im Bericht' }
+        else {
+            $ok = Get-HUWuReportInt $r 'CountDevicesSuccessStatus'; $run = Get-HUWuReportInt $r 'CountDevicesInProgressStatus'
+            $bad = Get-HUWuReportInt $r 'CountDevicesErrorStatus'; $can = Get-HUWuReportInt $r 'CountDevicesCancelledStatus'
+            $z = { param($v) if ($null -eq $v) { '?' } else { "$v" } }
+            if ("$($p.Art)" -eq 'Feature-Update') { $txt = "offen $(& $z $run), Fehler $(& $z $bad)$(if ($ok) { ", laut Bericht fertig $ok" })" }
+            else { $txt = "fertig $(& $z $ok), laeuft $(& $z $run), Fehler $(& $z $bad)$(if ($can) { ", abgebrochen $can" })" }
+        }
+        if ("$($p.Art)" -eq 'Feature-Update') {
+            $ver = ''; if ($p.Raw -and $p.Raw.PSObject.Properties['featureUpdateVersion']) { $ver = "$($p.Raw.featureUpdateVersion)" }
+            $tb = Get-HUWuTargetBuild $ver $Catalog
+            $dv = @($Devices | Where-Object { $_ })
+            if ($tb -gt 0 -and $dv.Count) {
+                $w10 = ($tb -lt 22000)
+                $n = @($dv | Where-Object { [int]$_.BuildNr -ge $tb -and (([int]$_.BuildNr -lt 22000) -eq $w10) }).Count
+                $txt += "; im Tenant auf $(@(Get-HUWuVersionTokens $ver)[0]) oder neuer: $n von $($dv.Count)"
+            }
+        }
+        $p.Fortschritt = $txt
+    }
+}
+
+# Zeile des Geraeteberichts (FeatureUpdateDeviceState) -> Anzeigezeile. DevById: Intune-Id (klein) -> Geraet aus Get-HUWuInventory.
+# Bekannte Zustaende deutsch, unbekannte so, wie Intune sie nennt.
+function ConvertTo-HUWuProgressRow([string]$Tenant, [string]$Profil, $R, [hashtable]$DevById = @{}) {
+    $g = { param($n) if ($R -and $R.PSObject.Properties[$n] -and $null -ne $R.$n) { "$($R.$n)" } else { '' } }
+    $loc = { param($n) $v = & $g "$($n)_loc"; if ($v) { $v } else { & $g $n } }
+    $st = switch (& $g 'AggregateState') { 'InProgress' { 'offen' } 'Success' { 'fertig' } 'Error' { 'Fehler' } 'Cancelled' { 'abgebrochen' } default { & $loc 'AggregateState' } }
+    $map = @{ 'Offering' = 'angeboten'; 'Pending' = 'geplant'; 'Cancelled' = 'abgebrochen'; 'Offer ready' = 'Angebot bereit'; 'Scheduled' = 'eingeplant'; 'Not supported' = 'Geraet nicht geeignet' }
+    $tr = { param($v) if ($v -and $map.ContainsKey($v)) { $map[$v] } else { $v } }
+    $a = & $tr (& $loc 'CurrentDeviceUpdateStatus'); $b = & $tr (& $loc 'CurrentDeviceUpdateSubstatus')
+    $step = (@($a, $b) | Where-Object { $_ } | Select-Object -Unique) -join ' / '
+    $alarm = $(if ((& $g 'LatestAlertMessage') -in '', '0') { '' } else { (@((& $loc 'LatestAlertMessage'), (& $loc 'LatestAlertMessageDescription')) | Where-Object { $_ -and $_ -ne '0' } | Select-Object -Unique) -join ': ' })
+    $rec = $(if ((& $g 'LatestAlertRecommendedAction') -in '', '0') { '' } else { & $loc 'LatestAlertRecommendedAction' })
+    $d = $null; $k = (& $g 'DeviceId').ToLower(); if ($k -and $DevById.ContainsKey($k)) { $d = $DevById[$k] }
+    $ev = Get-HUWuDate (& $g 'EventDateTimeUTC')
+    return [pscustomobject][ordered]@{
+        Tenant = $Tenant; Profil = $Profil; Geraet = $(if ($d) { "$($d.Geraet)" } else { & $g 'DeviceName' }); Zustand = $st; Schritt = $step
+        'Version jetzt' = $(if ($d) { "$($d.Version)" } else { 'nicht mehr in Intune' }); Ziel = (& $g 'FeatureUpdateVersion')
+        'Stand vom' = $(if ($ev) { $ev.ToString('yyyy-MM-dd') } else { '' }); 'Letzter Sync' = $(if ($d) { "$($d.LetzterSync)" } else { '' })
+        Alarm = $alarm; Empfehlung = $rec
+    }
+}
+
+# Geraetezeilen sortieren: Fehler, abgebrochen, offen, fertig; darin nach Tenant und Geraet
+function Get-HUWuProgressSorted([object[]]$Rows) {
+    $o = @{ 'Fehler' = 0; 'abgebrochen' = 1; 'offen' = 2; 'fertig' = 3 }
+    return @($Rows | Where-Object { $_ } | Sort-Object @{ e = { if ($o.ContainsKey("$($_.Zustand)")) { $o["$($_.Zustand)"] } else { 2 } } }, Tenant, Geraet)
+}
+
 # Zeilen gleicher Art+Name ueber Tenants zusammenfassen (wie Wartung > In Intune)
 function Get-HUWuPolicyGroups([object[]]$Inventories, [hashtable]$TenantNames = @{}) {
     $all = @($Inventories | Where-Object { $_ } | ForEach-Object { @($_.Policies) })
@@ -876,12 +1040,15 @@ function Get-HUWuPolicyGroups([object[]]$Inventories, [hashtable]$TenantNames = 
             Pause = (@($items | ForEach-Object { $_.Pause } | Where-Object { $_ } | Select-Object -Unique) -join '; ')
             Zuweisung = $(if ($asg.Count -le 1) { $asg[0] } else { 'je Tenant verschieden' })
             Hinweis = (@($items | ForEach-Object { $_.Hinweis } | Where-Object { $_ } | Select-Object -Unique) -join '; ')
+            # ein Tenant: nur der Text; mehrere: je Tenant mit Namen davor
+            Fortschritt = $(if ($items.Count -eq 1) { "$(if ($f.PSObject.Properties['Fortschritt']) { $f.Fortschritt })" } else {
+                    (@(for ($i = 0; $i -lt $items.Count; $i++) { $x = $(if ($items[$i].PSObject.Properties['Fortschritt']) { "$($items[$i].Fortschritt)" } else { '' }); if ($x) { "$($tn[$i]): $x" } }) -join ' | ') })
             Items = $items
         }
     }
 }
 
-Export-ModuleMember -Function Add-HUWuCrossHints, ConvertTo-HUWuTimeText, New-HUWuActiveHours, Get-HUWuVersionTokens, ConvertTo-HUWuName, Get-HUWuRenameArts, Rename-HUWuProfile, Get-HUWuExistingNames, Get-HUWuRange, Assert-HUWuId, Get-HUWuActiveHoursHint, ConvertTo-HUWuCleanValue, ConvertTo-HUWuExportBody, New-HUWuExportDoc, Read-HUWuExportFile, New-HUWuFromBody, New-HUWuRing, New-HUWuRingBody, New-HUWuDriverProfile, Get-HUWuEpInfo, Save-HUWuBefore, ConvertTo-HUWuTarget, Get-HUWuTargetKey, Set-HUWuAssignment, Set-HUWuSettings, Set-HUWuRingPause,
+Export-ModuleMember -Function Add-HUWuCrossHints, Get-HUWuReportErrorText, Get-HUWuSummaryReportName, Get-HUWuDeviceStateSelect, ConvertFrom-HUWuReportJson, Get-HUWuReport, Read-HUWuReportZip, Get-HUWuTargetBuild, Set-HUWuProgress, ConvertTo-HUWuProgressRow, Get-HUWuProgressSorted, ConvertTo-HUWuTimeText, New-HUWuActiveHours, Get-HUWuVersionTokens, ConvertTo-HUWuName, Get-HUWuRenameArts, Rename-HUWuProfile, Get-HUWuExistingNames, Get-HUWuRange, Assert-HUWuId, Get-HUWuActiveHoursHint, ConvertTo-HUWuCleanValue, ConvertTo-HUWuExportBody, New-HUWuExportDoc, Read-HUWuExportFile, New-HUWuFromBody, New-HUWuRing, New-HUWuRingBody, New-HUWuDriverProfile, Get-HUWuEpInfo, Save-HUWuBefore, ConvertTo-HUWuTarget, Get-HUWuTargetKey, Set-HUWuAssignment, Set-HUWuSettings, Set-HUWuRingPause,
     Get-HUWuCatalogChoices, New-HUWuFeatureProfile, Remove-HUWuProfile, Get-HUWuAssignmentsFresh, ConvertTo-HUWuRollout, New-HUWuExpedite, Invoke-HUWuDriverAction, Get-HUWuPolicyGroups,
     ConvertTo-HUWuJoinText, ConvertTo-HUWuDriverRow, Get-HUWuDriverMatrix, Get-HUWuBuildInfo, ConvertFrom-HUWuCatalog, Get-HUWuPatchState, Get-HUWuMissingCount, Get-HUWuLatestText, Get-HUWuInventory,
     ConvertTo-HUWuPolicyRow, Get-HUWuMatrix, Get-HUWuSummary, Get-HUWuAssignText
