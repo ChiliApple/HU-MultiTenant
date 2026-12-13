@@ -262,16 +262,22 @@ Describe 'WIN-Updates Zustand: Oberflaeche' {
         ([regex]::Matches($script:Core, '\$script:HUWuStaleDays = ')).Count | Should -Be 1
         $script:Ui | Should -Not -Match 'TotalDays -gt 30'
     }
-    It 'Kopf ueber der Tabelle: Platz im Fenster, je Tenant ein Block mit Zahl, Balken und Hilfetext aus dem Kern' {
+    It 'Uebersicht als Kopf, Kacheln und Balken: Platz im Fenster, Tabelle in der Uebersicht ausgeblendet' {
         $script:Xaml | Should -Match '<WrapPanel DockPanel\.Dock="Top" x:Name="pnlWuHead"[^>]*Visibility="Collapsed"/>'
-        $script:Ui | Should -Match 'function Update-HUWuHead\('
-        $script:Ui | Should -Match '(?m)^    Update-HUWuHead \$invs \$names'
-        $script:Ui | Should -Match "-notin 'matrix', 'devices'"
-        $script:Ui | Should -Match '\$k\.ToolTip = "\$\(\$st\.Name\): \$\(\$st\.Tip\)"'
+        $script:Xaml | Should -Match '<ScrollViewer x:Name="svWuOver" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"'
+        $script:Xaml | Should -Match '<StackPanel x:Name="pnlWuOver"'
+        foreach ($fn in 'New-HUWuTenantHead', 'New-HUWuVersionBars', 'Update-HUWuHead') { $script:Ui | Should -Match "function $fn\(" }
+        $script:Ui | Should -Match '(?m)^    Update-HUWuHead \$invs \$names \$rows'
+        $script:Ui | Should -Match "\`$c\['gridWu'\]\.Visibility = \`$\(if \(\`$matrix\) \{ 'Collapsed' \} else \{ 'Visible' \}\)"
+    }
+    It 'Kacheln und Balken nehmen Namen, Farbe und Hilfetext aus dem Kern, ein Klick auf eine Version zeigt ihre Geraete' {
+        $script:Ui | Should -Match '\$g\.ToolTip = "\$\(\$st\.Name\): \$\(\$st\.Tip\)"'
         $script:Ui | Should -Match 'Get-HUBrush "\$\(\$st\.Accent\)" ''Fg'''
-        $script:Ui | Should -Match 'GridUnitType\]::Star'
+        $script:Ui | Should -Match 'GridLength\]::new\(\[double\]\$z, \[System\.Windows\.GridUnitType\]::Star\)'
+        $script:Ui | Should -Match '\$script:WuDevFilter = \$p\[1\]; \$script:WuDevTenant = \$p\[0\]'
+        $script:Ui | Should -Match "-like 'abgelaufen\*'\) \{"
         foreach ($x in @(Get-HUWuStates)) { "$($x.Accent)" | Should -Match '^#[0-9A-F]{6}$' }
-        (@(Get-HUWuStates) | Where-Object Key -eq 'aktuell').Accent | Should -Not -Be (@(Get-HUWuStates) | Where-Object Key -eq 'ueberfaellig').Accent
+        @(Get-HUWuStates | ForEach-Object { $_.Accent } | Select-Object -Unique).Count | Should -Be 5
     }
     It 'keine Prozentspalten mehr in der Uebersicht' {
         $m = @(Get-HUWuMatrix @([pscustomobject]@{ Tenant = 'a'; Catalog = @{}; Devices = @([pscustomobject]@{ Version = 'W'; BuildNr = 1; Patchstand = 'aktuell' }) }))
