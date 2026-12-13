@@ -249,7 +249,7 @@ function Update-HUWuView {
         }
         'devices' {
             $c['lblWuTitle'].Text = "Ger$([char]0xE4)te$(if ($script:WuDevFilter) { ": $($script:WuDevFilter)" })"
-            $c['lblWuHint'].Text = "Patchstand: aktuell = neuestes Sicherheitsupdate des Builds, 1 Update fehlt = etwa einen Monat zurueck, veraltet = zwei oder mehr fehlen. Fehlende Updates -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { "Nur diese Version - links auf 'Geraete' klicken zeigt wieder alle." })"
+            $c['lblWuHint'].Text = "Patchstand: aktuell = neuestes Sicherheitsupdate des Builds, 1 Update fehlt = das neueste fehlt noch, veraltet = zwei oder mehr fehlen (ein ausserplanmaessiges Update zaehlt mit). Fehlende Updates -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { "Nur diese Version - links auf 'Geraete' klicken zeigt wieder alle." })"
             $rows = @($invs | ForEach-Object { @($_.Devices) } | Where-Object { (-not $script:WuDevFilter -or $_.Version -eq $script:WuDevFilter) -and (Test-HUWuDeviceFilter $_) } |
                     ForEach-Object { [pscustomobject][ordered]@{ Tenant = $names[$_.Tenant]; Geraet = $_.Geraet; Benutzer = $_.Benutzer; Version = $_.Version; Build = $_.Build; Patchstand = (Get-HUWuPatchText $_.Patchstand); 'Fehlende Updates' = $(if ($null -ne $_.Fehlend) { [int]$_.Fehlend } else { -1 }); 'Letzter Sync' = $_.LetzterSync; Beitritt = $(if ($_.PSObject.Properties['Beitritt']) { $_.Beitritt } else { '' }); Besitz = $_.Besitz; Modell = $_.Modell } } |
                     Sort-Object @{ e = { $_.'Fehlende Updates' }; Descending = $true }, Tenant, Geraet)

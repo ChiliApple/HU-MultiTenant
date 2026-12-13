@@ -1,5 +1,16 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.34 (Testversion)
+
+### 🪟 WIN-Updates
+- **Patchstand richtig gezählt:** Liefert Microsoft kurz nach dem Patchday ein außerplanmäßiges Sicherheitsupdate nach, zählte die App falsch.
+  - Geräte mit demselben Update standen teils als "aktuell" und teils als "1 Update fehlt", je nachdem, welche der beiden Revisionen des Updates sie hatten.
+  - Jetzt gilt: Installiert ist das Update, zu dem der Stand des Geräts gehört. Es fehlen alle Sicherheitsupdates, die danach erschienen sind.
+  - Ein außerplanmäßiges Sicherheitsupdate zählt weiter als eigenes Update.
+
+### ✅ Qualität
+- 2 neue Tests.
+
 ## v2.6.33 (Testversion)
 
 ### 🪟 WIN-Updates

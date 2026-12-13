@@ -75,26 +75,38 @@ function ConvertFrom-HUWuCatalog([object[]]$Items) {
     return $out
 }
 
-# Sicherheitsupdates eines Builds, je Katalogeintrag eines (neueste zuerst): @{ Key; Min; Max; Date }.
-# Min = kleinste Revision des Eintrags - wer sie hat, hat das Update (Microsoft liefert manchmal zwei Revisionen im selben Update).
+# Sicherheitsupdates eines Builds, je Katalogeintrag eines (neueste zuerst): @{ Key; Min; Max; Date; Revs }.
+# Ein Update hat oft mehrere Revisionen (zwei Linien, z. B. 26200.10185 und 26200.10248); Revs nennt alle.
+# Reihenfolge nach Datum, nicht nach Revision: die Linien aufeinanderfolgender Updates ueberlappen (Nachschub .10187 liegt unter .10248 des Updates davor).
 function Get-HUWuSecUpdate([hashtable]$Catalog, [int]$Build) {
     if (-not $Catalog -or -not $Catalog.ContainsKey($Build)) { return @() }
     $sec = @(@($Catalog[$Build]) | Where-Object { $_.Security })
     if (-not $sec.Count) { return @() }
     return @($sec | Group-Object { if ($_.PSObject.Properties['Key'] -and "$($_.Key)") { "$($_.Key)" } else { "ubr:$($_.Ubr)" } } | ForEach-Object {
             $u = @($_.Group | Sort-Object Ubr)
-            [pscustomobject]@{ Key = $_.Name; Min = $u[0].Ubr; Max = $u[-1].Ubr; Date = @($u | Where-Object { $_.Date } | ForEach-Object { $_.Date }) | Select-Object -First 1 }
-        } | Sort-Object Min -Descending)
+            [pscustomobject]@{ Key = $_.Name; Min = $u[0].Ubr; Max = $u[-1].Ubr; Date = @($u | Where-Object { $_.Date } | ForEach-Object { $_.Date }) | Select-Object -First 1; Revs = @($u | ForEach-Object { $_.Ubr }) }
+        } | Sort-Object @{ Expression = { if ($_.Date) { $_.Date } else { [datetime]::MinValue } }; Descending = $true }, @{ Expression = { $_.Min }; Descending = $true })
 }
 
-# Patchstand eines Geraets: Anzahl Sicherheitsupdates des Builds, die noch fehlen (kleinste Revision des Updates hoeher als der installierte Stand).
-# 0 = aktuell, 1 = zurueck (ein Monat), 2+ = veraltet; ohne Katalog-Eintrag fuer den Build = unbekannt.
-# (Zaehlen statt Datum: der Katalog enthaelt nicht jeden aelteren Stand.)
+# Anzahl fehlender Sicherheitsupdates aus der Liste von Get-HUWuSecUpdate (neueste zuerst).
+# Installiert ist das Update mit der hoechsten Katalog-Revision, die nicht ueber dem Stand des Geraets liegt; es fehlen alle, die danach erschienen sind.
+# Liegt der Stand unter allen Revisionen des Katalogs, fehlen alle (der Katalog enthaelt nicht jeden aelteren Stand).
+function Get-HUWuMissingOf([object[]]$Updates, [int]$Ubr) {
+    $best = -1; $idx = -1
+    for ($i = 0; $i -lt @($Updates).Count; $i++) {
+        foreach ($r in @($Updates[$i].Revs)) { if ($r -le $Ubr -and $r -gt $best) { $best = $r; $idx = $i } }
+    }
+    if ($idx -lt 0) { return @($Updates).Count }
+    return $idx
+}
+
+# Patchstand eines Geraets: Anzahl Sicherheitsupdates des Builds, die nach dem installierten erschienen sind.
+# 0 = aktuell, 1 = zurueck, 2+ = veraltet; ohne Katalog-Eintrag fuer den Build = unbekannt.
 function Get-HUWuPatchState($Info, [hashtable]$Catalog) {
     if (-not $Info -or -not $Info.Build) { return 'unbekannt' }
     $upd = @(Get-HUWuSecUpdate $Catalog $Info.Build)
     if (-not $upd.Count) { return 'unbekannt' }
-    $missing = @($upd | Where-Object { $_.Min -gt $Info.Ubr }).Count
+    $missing = Get-HUWuMissingOf $upd $Info.Ubr
     if ($missing -eq 0) { return 'aktuell' }
     if ($missing -eq 1) { return 'zurueck' }
     return 'veraltet'
@@ -103,7 +115,7 @@ function Get-HUWuPatchState($Info, [hashtable]$Catalog) {
 # Wie viele Sicherheitsupdates fehlen (fuer die Geraeteliste)
 function Get-HUWuMissingCount($Info, [hashtable]$Catalog) {
     if (-not $Info -or -not $Info.Build -or -not $Catalog -or -not $Catalog.ContainsKey($Info.Build)) { return $null }
-    return @(Get-HUWuSecUpdate $Catalog $Info.Build | Where-Object { $_.Min -gt $Info.Ubr }).Count
+    return (Get-HUWuMissingOf @(Get-HUWuSecUpdate $Catalog $Info.Build) $Info.Ubr)
 }
 
 # Neuestes Sicherheitsupdate je Build (fuer die Anzeige); hat es mehrere Revisionen, steht die hoechste dahinter

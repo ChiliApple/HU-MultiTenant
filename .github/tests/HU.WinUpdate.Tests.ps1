@@ -67,6 +67,44 @@ Describe 'Windows-Updates: Version und Patchstand' {
         Get-HUWuMissingCount (Get-HUWuBuildInfo '10.0.26200.9445') $c | Should -Be 3
         Get-HUWuLatestText $c 26200 | Should -Be '26200.9911 bzw. .9974 vom 10.11.2026'
     }
+    It 'Patchstand: ueberlappende Revisionslinien (Nachschub liegt unter der hohen Linie des Updates davor)' {
+        $r2 = { param($u, $d) [pscustomobject]@{ osBuild = [pscustomobject]@{ buildNumber = 26200; updateBuildRevision = $u }; releaseDateTime = $d } }
+        $mk = { param($id, $cls, $d, $revs) [pscustomobject]@{ '@odata.type' = '#microsoft.graph.windowsQualityUpdateCatalogItem'; id = $id; displayName = $id; classification = $cls; releaseDateTime = $d; productRevisions = $revs } }
+        $its = @(
+            (& $mk 'dez-oob-d' 'nonSecurity' '2026-12-11T00:00:00Z' @((& $r2 10253 '2026-12-11T00:00:00Z')))
+            (& $mk 'dez-oob' 'security' '2026-12-11T00:00:00Z' @((& $r2 10187 '2026-12-10T00:00:00Z'), (& $r2 10188 '2026-12-11T00:00:00Z'), (& $r2 10251 '2026-12-10T00:00:00Z')))
+            (& $mk 'dez' 'security' '2026-12-08T00:00:00Z' @((& $r2 10185 '2026-12-08T00:00:00Z'), (& $r2 10248 '2026-12-08T00:00:00Z')))
+            (& $mk 'nov' 'security' '2026-11-10T00:00:00Z' @((& $r2 9911 '2026-11-10T00:00:00Z'), (& $r2 9974 '2026-11-10T00:00:00Z')))
+            (& $mk 'okt' 'security' '2026-10-13T00:00:00Z' @((& $r2 9711 '2026-10-13T00:00:00Z')))
+        )
+        $c = ConvertFrom-HUWuCatalog $its
+        $n = { param($u) Get-HUWuMissingCount (Get-HUWuBuildInfo "10.0.26200.$u") $c }
+        # beide Linien des Dezember-Updates: dasselbe Update, der Nachschub fehlt
+        (& $n 10185) | Should -Be 1
+        (& $n 10248) | Should -Be 1
+        Get-HUWuPatchState (Get-HUWuBuildInfo '10.0.26200.10248') $c | Should -Be 'zurueck'
+        # Nachschub auf beiden Linien und das Update darueber: aktuell
+        foreach ($u in 10187, 10188, 10251, 10253) { (& $n $u) | Should -Be 0 }
+        Get-HUWuPatchState (Get-HUWuBuildInfo '10.0.26200.10251') $c | Should -Be 'aktuell'
+        # November auf beiden Linien: zwei fehlen
+        (& $n 9911) | Should -Be 2
+        (& $n 9974) | Should -Be 2
+        (& $n 9711) | Should -Be 3
+        # unter allen Revisionen des Katalogs: alle fehlen
+        (& $n 9000) | Should -Be 4
+        Get-HUWuLatestText $c 26200 | Should -Be '26200.10187 bzw. .10251 vom 10.12.2026'
+    }
+    It 'Patchstand: ohne Datum im Katalog gilt die Reihenfolge der Revisionen' {
+        $r2 = { param($u) [pscustomobject]@{ osBuild = [pscustomobject]@{ buildNumber = 26200; updateBuildRevision = $u } } }
+        $its = @(
+            [pscustomobject]@{ '@odata.type' = '#microsoft.graph.windowsQualityUpdateCatalogItem'; id = 'a'; classification = 'security'; productRevisions = @((& $r2 100)) }
+            [pscustomobject]@{ '@odata.type' = '#microsoft.graph.windowsQualityUpdateCatalogItem'; id = 'b'; classification = 'security'; productRevisions = @((& $r2 200)) }
+        )
+        $c = ConvertFrom-HUWuCatalog $its
+        Get-HUWuMissingCount (Get-HUWuBuildInfo '10.0.26200.200') $c | Should -Be 0
+        Get-HUWuMissingCount (Get-HUWuBuildInfo '10.0.26200.150') $c | Should -Be 1
+        Get-HUWuMissingCount (Get-HUWuBuildInfo '10.0.26200.50') $c | Should -Be 2
+    }
     It 'Support: Windows 10 22H2 abgelaufen mit ESU-Hinweis, Ausreisser im Katalog zaehlt nicht' {
         $r2 = { param($b, $u, $d) [pscustomobject]@{ osBuild = [pscustomobject]@{ buildNumber = $b; updateBuildRevision = $u }; releaseDateTime = $d } }
         $its = @(
