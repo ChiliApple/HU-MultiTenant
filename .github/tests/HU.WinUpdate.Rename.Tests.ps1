@@ -105,6 +105,40 @@ Describe 'Windows-Updates: Umbenennen (Core)' {
         { Rename-HUWuProfile -TenantKey 't' -Settings $script:S -Art 'Gibt es nicht' -Id 'q1' -NewName 'Neu' } | Should -Throw '*Unbekannte Art*'
         Should -Invoke -ModuleName HU.WinUpdate Invoke-HUIntuneGraph -Times 0 -Exactly
     }
+    It 'Beschreibung: ohne den Parameter bleibt sie, mit ihm wird nur sie gesendet, wenn der Name gleich ist' {
+        Mock -ModuleName HU.WinUpdate Get-HUIntuneGraphAll { throw 'darf nicht aufgerufen werden' }
+        Mock -ModuleName HU.WinUpdate Invoke-HUIntuneGraph { $script:Calls.Add([pscustomobject]@{ Ep = $Endpoint; M = $Method; B = $Body }); if ("$Method" -in '', 'GET') { [pscustomobject]@{ id = 'f1'; displayName = 'Feature A'; description = 'alt' } } }
+        $inf = @{}
+        $f = Rename-HUWuProfile -TenantKey 't' -Settings $script:S -Art 'Feature-Update' -Id 'f1' -NewName 'Feature A' -Description "  neu`ttext " -BackupRoot $script:Bk -Info $inf
+        Test-Path -LiteralPath $f | Should -BeTrue
+        $inf.Beschreibung | Should -BeTrue
+        $p = @($script:Calls | Where-Object { $_.M -eq 'PATCH' })
+        $p.Count | Should -Be 1
+        $p[0].B.ContainsKey('displayName') | Should -BeFalse
+        [string]::Equals("$($p[0].B.description)", 'neu text', [StringComparison]::Ordinal) | Should -BeTrue
+    }
+    It 'Beschreibung gleich oder fehlend und leer: kein PATCH; leer entfernt eine vorhandene' {
+        Mock -ModuleName HU.WinUpdate Invoke-HUIntuneGraph { $script:Calls.Add([pscustomobject]@{ Ep = $Endpoint; M = $Method; B = $Body }); if ("$Method" -in '', 'GET') { [pscustomobject]@{ id = 'r1'; displayName = 'Ring A'; description = $null } } }
+        "$(Rename-HUWuProfile -TenantKey 't' -Settings $script:S -Art 'Update-Ring' -Id 'r1' -NewName 'Ring A' -Description '' -BackupRoot $script:Bk)" | Should -Be ''
+        @($script:Calls | Where-Object { $_.M -eq 'PATCH' }).Count | Should -Be 0
+        Mock -ModuleName HU.WinUpdate Invoke-HUIntuneGraph { $script:Calls.Add([pscustomobject]@{ Ep = $Endpoint; M = $Method; B = $Body }); if ("$Method" -in '', 'GET') { [pscustomobject]@{ id = 'r1'; displayName = 'Ring A'; description = 'weg damit' } } }
+        $f = Rename-HUWuProfile -TenantKey 't' -Settings $script:S -Art 'Update-Ring' -Id 'r1' -NewName 'Ring A' -Description '' -BackupRoot $script:Bk
+        Test-Path -LiteralPath $f | Should -BeTrue
+        $p = @($script:Calls | Where-Object { $_.M -eq 'PATCH' })
+        $p.Count | Should -Be 1
+        $p[0].B.ContainsKey('description') | Should -BeTrue
+        "$($p[0].B.description)" | Should -Be ''
+    }
+    It 'Name und Beschreibung zusammen in einem PATCH; Beschreibung hoechstens 1000 Zeichen' {
+        Mock -ModuleName HU.WinUpdate Get-HUIntuneGraphAll { @() }
+        Mock -ModuleName HU.WinUpdate Invoke-HUIntuneGraph { $script:Calls.Add([pscustomobject]@{ Ep = $Endpoint; M = $Method; B = $Body }); if ("$Method" -in '', 'GET') { [pscustomobject]@{ id = 'd1'; displayName = 'Alt'; description = '' } } }
+        [void](Rename-HUWuProfile -TenantKey 't' -Settings $script:S -Art 'Treiber-Update' -Id 'd1' -NewName 'Neu' -Description ('x' * 1500) -BackupRoot $script:Bk)
+        $p = @($script:Calls | Where-Object { $_.M -eq 'PATCH' })
+        $p.Count | Should -Be 1
+        $p[0].B.displayName | Should -Be 'Neu'
+        "$($p[0].B.description)".Length | Should -Be 1000
+        (ConvertTo-HUWuDescription "a`r`nb$([char]7)c").Contains("`r`n") | Should -BeTrue
+    }
     It 'Eintrag nicht lesbar: nichts geaendert' {
         Mock -ModuleName HU.WinUpdate Invoke-HUIntuneGraph { $script:Calls.Add([pscustomobject]@{ Ep = $Endpoint; M = $Method; B = $Body }); $null }
         { Rename-HUWuProfile -TenantKey 't' -Settings $script:S -Art 'Expedite' -Id 'e1' -NewName 'Neu' -BackupRoot $script:Bk } | Should -Throw '*nicht lesbar*'
@@ -123,11 +157,19 @@ Describe 'Windows-Updates: Umbenennen (Oberflaeche)' {
     }
     It 'der Auftrag ruft Rename-HUWuProfile, vorher kommt eine Rueckfrage' {
         $script:Ui | Should -Match "'rename' \{"
-        $script:Ui | Should -Match 'Rename-HUWuProfile -TenantKey \$tk'
+        $script:Ui | Should -Match '\$f = Rename-HUWuProfile @ra'
+        $script:Ui | Should -Match '\$ra = @\{ TenantKey = \$tk; Settings = \$Settings; Art = \$x\.Art; Id = \$x\.Id; NewName = '
         $m = [regex]::Match($script:Ui, '(?s)function Start-HUWuRename \{.*?\r?\n\}')
         $m.Success | Should -BeTrue
         $m.Value | Should -Match 'Confirm-HU -Warning'
         $m.Value.IndexOf('Confirm-HU -Warning') | Should -BeLessThan $m.Value.IndexOf("Start-HUWuJob 'rename'")
+    }
+    It 'Beschreibung: freiwilliges Feld im Dialog, gesendet nur wenn geaendert' {
+        $m = [regex]::Match($script:Ui, '(?s)function Start-HUWuRename \{.*?\r?\n\}')
+        $m.Value | Should -Match "Key = 'Desc'; Label = 'Beschreibung'; .*Optional = \`$true; Tip = '"
+        $m.Value | Should -Match 'if \(\$descChanged\) \{ \$pp\[''Desc''\] = \$descNeu \}'
+        $script:Ui | Should -Match 'if \(-not \$v -and \$f\.Optional\) \{ \$res\[\$f\.Key\] = ''''; continue \}'
+        $script:Ui | Should -Match 'if \(\$P\.ContainsKey\(''Desc''\)\) \{ \$ra\[''Description''\] = '
     }
     It 'gleicher Name im selben Tenant wird schon vor der Rueckfrage gesperrt' {
         $m = [regex]::Match($script:Ui, '(?s)function Start-HUWuRename \{.*?\r?\n\}')

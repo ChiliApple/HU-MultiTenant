@@ -1,5 +1,44 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.35 (Testversion)
+
+### 🪟 WIN-Updates
+- **Patchstand "in der Frist":** Fehlen einem Gerät nur Sicherheitsupdates, die jünger sind als die Frist des Tenants, steht es als "in der Frist" und nicht mehr als zurück oder veraltet.
+  - Die Frist kommt aus dem Update-Ring: Aufschub, Frist und Nachfrist für Qualitätsupdates. Bei mehreren zugewiesenen Ringen gilt der längste.
+  - Ein Ring ohne Frist zählt mit Aufschub plus 7 Tagen. Ohne zugewiesenen Ring gelten 10 Tage.
+  - Die Hinweiszeile nennt je Tenant die Tage und den Ring.
+  - Die Spalte "Fehlende Updates" zeigt weiter die echte Zahl.
+- **Übersicht bleibt nach dem Patchday ruhig:** Die neue Spalte "Im Plan %" zählt aktuelle Geräte und Geräte in der Frist zusammen und bestimmt die Farbe der Zeile. "Aktuell %" bleibt unverändert.
+  - Die Zelle je Tenant nennt die Geräte in der Frist, zum Beispiel "318 (0 aktuell, 239 in der Frist)".
+  - Die Kurzfassung links nennt sie ebenfalls. Für die Ampel zählen sie nicht als Problem.
+- **Eigener Haken im Filter:** "in der Frist" lässt sich in Übersicht und Geräteliste ein- und ausblenden.
+
+### 🚧 Grenzen
+- **Frist je Tenant, nicht je Gerät:** Welcher Ring für welches Gerät gilt, ist nicht bekannt. Deshalb gilt der längste zugewiesene Ring für alle Geräte des Tenants.
+- **Pausen:** Eine Pause im Ring verlängert die Frist nicht.
+
+### ✅ Qualität
+- 26 neue Tests.
+
+## v2.6.34 (Testversion)
+
+### 🪟 WIN-Updates
+- **Patchstand richtig gezählt:** Liefert Microsoft kurz nach dem Patchday ein außerplanmäßiges Sicherheitsupdate nach, zählte die App falsch.
+  - Geräte mit demselben Update standen teils als "aktuell" und teils als "1 Update fehlt", je nachdem, welche der beiden Revisionen des Updates sie hatten.
+  - Jetzt gilt: Installiert ist das Update, zu dem der Stand des Geräts gehört. Es fehlen alle Sicherheitsupdates, die danach erschienen sind.
+  - Ein außerplanmäßiges Sicherheitsupdate zählt weiter als eigenes Update.
+
+### ✅ Qualität
+- 2 neue Tests.
+
+## v2.6.33 (Testversion)
+
+### 🪟 WIN-Updates
+- **Beschreibung ändern:** Der Dialog "Umbenennen ..." hat jetzt auch das Feld Beschreibung. Es darf leer bleiben.
+  - Angezeigt ist die Beschreibung des ersten Tenants. Geändert wird sie nur, wenn du sie im Dialog änderst.
+  - Name und Beschreibung lassen sich auch einzeln ändern.
+- **Offene Geräte, Hinweis genauer:** Der Intune-Bericht hinkt nach. Geräte, die das Ziel schon haben, stehen teils noch als offen darin. Die Spalte "Version jetzt" zeigt den echten Stand.
+
 ## v2.6.32 (Testversion)
 
 ### 🪟 WIN-Updates

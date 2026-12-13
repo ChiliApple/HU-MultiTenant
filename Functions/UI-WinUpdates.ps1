@@ -128,7 +128,7 @@ function Get-HUWuTenantNames {
 # Vorfilter (Haken oben): Patchstand, Sync, Besitz, Windows 10
 function Test-HUWuDeviceFilter($D) {
     $c = $script:Controls
-    $ps = switch ("$($D.Patchstand)") { 'veraltet' { $c['chkWuOld'] } 'zurueck' { $c['chkWuBehind'] } 'aktuell' { $c['chkWuCurrent'] } default { $c['chkWuUnknown'] } }
+    $ps = switch ("$($D.Patchstand)") { 'veraltet' { $c['chkWuOld'] } 'zurueck' { $c['chkWuBehind'] } 'frist' { $c['chkWuGrace'] } 'aktuell' { $c['chkWuCurrent'] } default { $c['chkWuUnknown'] } }
     if (-not $ps.IsChecked) { return $false }
     if ($c['chkWuStale'].IsChecked -and -not $D.OhneSync) { return $false }
     if ($c['chkWuActive'].IsChecked -and $D.OhneSync) { return $false }
@@ -137,9 +137,9 @@ function Test-HUWuDeviceFilter($D) {
     return $true
 }
 
-# Anzeige des Patchstands (intern: aktuell | zurueck | veraltet | unbekannt)
+# Anzeige des Patchstands (intern: aktuell | frist | zurueck | veraltet | unbekannt)
 function Get-HUWuPatchText([string]$P) {
-    switch ($P) { 'zurueck' { return '1 Update fehlt' } 'veraltet' { return 'veraltet (2+ fehlen)' } default { return $P } }
+    switch ($P) { 'zurueck' { return '1 Update fehlt' } 'frist' { return 'in der Frist' } 'veraltet' { return 'veraltet (2+ fehlen)' } default { return $P } }
 }
 
 # Zeilen -> DataTable; Spalten mit nur ganzen Zahlen werden Int32 (richtige Sortierung). -1 bei Fehlende Updates = unbekannt
@@ -212,12 +212,15 @@ function Update-HUWuView {
     $c['pnlWuNew'].Visibility = $(if ($script:WuView -in 'policies', 'matrix') { 'Visible' } else { 'Collapsed' })
     if (-not "$($c['txtDrvDate'].Text)") { $c['txtDrvDate'].Text = (Get-Date).ToString('dd.MM.yyyy') }
     $rows = @()
+    # Frist je Tenant (Tage und woher), fuer die Hinweiszeilen
+    $ft = (@($invs | Where-Object { $_.PSObject.Properties['Frist'] -and $_.Frist } | ForEach-Object { "$($names[$_.Tenant]) $($_.Frist.Days) T. ($($_.Frist.Source))" }) -join '; ')
+    $fh = "In der Frist = es fehlen nur Sicherheitsupdates, die juenger sind als Aufschub, Frist und Nachfrist des laengsten zugewiesenen Rings$(if ($ft) { ": $ft" })."
     switch ($script:WuView) {
         'matrix' {
             $c['lblWuTitle'].Text = "$([char]0xDC)bersicht: Windows-Versionen je Tenant"
-            $c['lblWuHint'].Text = "Je Zelle: Geraete (davon mit neuestem Sicherheitsupdate). Farbe: gruen ab 80 % aktuell, gelb ab 50 %, orange darunter, rot = Version ohne Support (kein Sicherheitspatch seit ueber 2,5 Monaten). Doppelklick zeigt die Geraete dieser Version."
+            $c['lblWuHint'].Text = "Je Zelle: Geraete (davon mit neuestem Sicherheitsupdate, dazu in der Frist). Farbe nach 'Im Plan %' (aktuell oder in der Frist): gruen ab 80 %, gelb ab 50 %, orange darunter, rot = Version ohne Support (kein Sicherheitspatch seit ueber 2,5 Monaten). $fh Doppelklick zeigt die Geraete dieser Version."
             # Uebersicht mit denselben Vorfiltern wie die Geraeteliste
-            $fi = @(foreach ($i in $invs) { [pscustomobject]@{ Tenant = $i.Tenant; Catalog = $i.Catalog; Devices = @(@($i.Devices) | Where-Object { Test-HUWuDeviceFilter $_ }); Policies = $i.Policies; Errors = $i.Errors } })
+            $fi = @(foreach ($i in $invs) { [pscustomobject]@{ Tenant = $i.Tenant; Catalog = $i.Catalog; Devices = @(@($i.Devices) | Where-Object { Test-HUWuDeviceFilter $_ }); Policies = $i.Policies; Errors = $i.Errors; Frist = $(if ($i.PSObject.Properties['Frist']) { $i.Frist }) } })
             $rows = @(Get-HUWuMatrix $fi $names)
         }
         'policies' {
@@ -244,12 +247,12 @@ function Update-HUWuView {
         }
         'progress' {
             $c['lblWuTitle'].Text = "Offene Ger$([char]0xE4)te: $($script:WuProgTitle)"
-            $c['lblWuHint'].Text = "Laut Intune-Bericht noch offene Geraete dieses Feature-Updates - fertige Geraete nennt der Bericht nicht. 'Stand vom' ist die letzte Meldung des Geraets, der Bericht hinkt nach. 'Version jetzt' und 'Letzter Sync' kommen aus der Geraeteliste. Links eine Ansicht waehlen fuehrt zurueck."
+            $c['lblWuHint'].Text = "Laut Intune-Bericht noch offene Geraete dieses Feature-Updates. Der Bericht hinkt nach: Geraete, die das Ziel schon haben, stehen teils noch als offen darin. 'Version jetzt' und 'Letzter Sync' kommen aus der Geraeteliste und zeigen den echten Stand, 'Stand vom' ist die letzte Meldung im Bericht. Links eine Ansicht waehlen fuehrt zurueck."
             $rows = @($script:WuProgRows)
         }
         'devices' {
             $c['lblWuTitle'].Text = "Ger$([char]0xE4)te$(if ($script:WuDevFilter) { ": $($script:WuDevFilter)" })"
-            $c['lblWuHint'].Text = "Patchstand: aktuell = neuestes Sicherheitsupdate des Builds, 1 Update fehlt = etwa einen Monat zurueck, veraltet = zwei oder mehr fehlen. Fehlende Updates -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { "Nur diese Version - links auf 'Geraete' klicken zeigt wieder alle." })"
+            $c['lblWuHint'].Text = "Patchstand: aktuell = neuestes Sicherheitsupdate des Builds, 1 Update fehlt = das neueste fehlt noch, veraltet = zwei oder mehr fehlen (ein ausserplanmaessiges Update zaehlt mit). $fh Fehlende Updates zeigt immer die echte Zahl, -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { "Nur diese Version - links auf 'Geraete' klicken zeigt wieder alle." })"
             $rows = @($invs | ForEach-Object { @($_.Devices) } | Where-Object { (-not $script:WuDevFilter -or $_.Version -eq $script:WuDevFilter) -and (Test-HUWuDeviceFilter $_) } |
                     ForEach-Object { [pscustomobject][ordered]@{ Tenant = $names[$_.Tenant]; Geraet = $_.Geraet; Benutzer = $_.Benutzer; Version = $_.Version; Build = $_.Build; Patchstand = (Get-HUWuPatchText $_.Patchstand); 'Fehlende Updates' = $(if ($null -ne $_.Fehlend) { [int]$_.Fehlend } else { -1 }); 'Letzter Sync' = $_.LetzterSync; Beitritt = $(if ($_.PSObject.Properties['Beitritt']) { $_.Beitritt } else { '' }); Besitz = $_.Besitz; Modell = $_.Modell } } |
                     Sort-Object @{ e = { $_.'Fehlende Updates' }; Descending = $true }, Tenant, Geraet)
@@ -357,7 +360,7 @@ function Register-HUWinUpdateHandlers {
             $script:Controls['lblWuFilterHint'].Visibility = $(if ($script:Controls['txtWuFilter'].Text) { 'Collapsed' } else { 'Visible' })
             Update-HUWuView
         })
-    foreach ($n in 'chkWuOld', 'chkWuBehind', 'chkWuCurrent', 'chkWuUnknown', 'chkWuStale', 'chkWuActive', 'chkWuCompany', 'chkWuWin10', 'chkDrvReview', 'chkDrvApproved', 'chkDrvSuspended', 'chkDrvDeclined', 'chkDrvRecommended', 'chkDrvApplicable', 'chkDrvRecent') {
+    foreach ($n in 'chkWuOld', 'chkWuBehind', 'chkWuGrace', 'chkWuCurrent', 'chkWuUnknown', 'chkWuStale', 'chkWuActive', 'chkWuCompany', 'chkWuWin10', 'chkDrvReview', 'chkDrvApproved', 'chkDrvSuspended', 'chkDrvDeclined', 'chkDrvRecommended', 'chkDrvApplicable', 'chkDrvRecent') {
         $c[$n].Add_Click({ Update-HUWuView })
     }
     $c['gridWu'].Add_AutoGeneratingColumn({
@@ -436,14 +439,14 @@ function Register-HUWinUpdateHandlers {
             $o = $e.Row.Item
             $col = '#E0E0E0'
             $ps = Get-HUWuCell $o 'Patchstand'; $hi = Get-HUWuCell $o 'Hinweis'; $tr = Get-HUWuCell $o 'Treiber'
-            $sup = Get-HUWuCell $o 'Support'; $pct = Get-HUWuCell $o 'Aktuell %'
+            $sup = Get-HUWuCell $o 'Support'; $pct = Get-HUWuCell $o 'Im Plan %'; if ($null -eq $pct) { $pct = Get-HUWuCell $o 'Aktuell %' }
             if ($null -ne $sup) {
-                # Uebersicht: abgelaufene Version rot, sonst nach Anteil aktueller Geraete
+                # Uebersicht: abgelaufene Version rot, sonst nach Anteil der Geraete im Plan (aktuell oder in der Frist)
                 $p = 0; [void][int]::TryParse("$pct", [ref]$p)
                 $col = $(if ("$sup" -like 'abgelaufen*') { '#EF9A9A' } elseif ($p -ge 80) { '#A5D6A7' } elseif ($p -ge 50) { '#FFE082' } else { '#FFCC80' })
             }
             elseif ($null -ne (Get-HUWuCell $o 'Zustand')) { $zs = "$(Get-HUWuCell $o 'Zustand')"; $col = $(if ($zs -eq 'Fehler') { '#EF9A9A' } elseif ($zs -eq 'abgebrochen' -or "$(Get-HUWuCell $o 'Alarm')") { '#FFCC80' } else { '#E0E0E0' }) }
-            elseif ($null -ne $ps) { $col = $(if ($ps -like 'veraltet*') { '#EF9A9A' } elseif ($ps -like '1 Update*') { '#FFCC80' } elseif ($ps -eq 'unbekannt') { '#AAAAAA' } else { '#E0E0E0' }) }
+            elseif ($null -ne $ps) { $col = $(if ($ps -like 'veraltet*') { '#EF9A9A' } elseif ($ps -like '1 Update*') { '#FFCC80' } elseif ($ps -eq 'unbekannt') { '#AAAAAA' } elseif ($ps -eq 'in der Frist') { '#90CAF9' } else { '#E0E0E0' }) }
             elseif ($hi) { $col = '#FFCC80' }
             elseif ($tr -and "$(Get-HUWuCell $o 'Status')" -match 'pruefen') { $col = '#FFCC80' }
             $e.Row.Foreground = Get-HUBrush $col 'Fg'
@@ -635,8 +638,11 @@ function Start-HUWuJob([string]$Op, [object[]]$Work, [hashtable]$P, [string]$Wha
                         }
                         'rename' {
                             $inf = @{}
-                            $f = Rename-HUWuProfile -TenantKey $tk -Settings $Settings -Art $x.Art -Id $x.Id -NewName "$($P.NewName)" -Info $inf
-                            $msg = $(if ($f) { "'$($inf.Alt)' [$($x.Art), $($x.Id)]: umbenannt in '$($inf.Neu)' (vorher: $f)" } else { "'$($inf.Neu)' [$($x.Art), $($x.Id)]: heisst schon so - unveraendert" })
+                            $ra = @{ TenantKey = $tk; Settings = $Settings; Art = $x.Art; Id = $x.Id; NewName = "$($P.NewName)"; Info = $inf }
+                            if ($P.ContainsKey('Desc')) { $ra['Description'] = "$($P.Desc)" }
+                            $f = Rename-HUWuProfile @ra
+                            $was = @($(if ("$($inf.Alt)" -cne "$($inf.Neu)") { "umbenannt in '$($inf.Neu)'" }), $(if ($inf.Beschreibung) { 'Beschreibung geaendert' })) | Where-Object { $_ }
+                            $msg = $(if ($f) { "'$($inf.Alt)' [$($x.Art), $($x.Id)]: $($was -join ', ') (vorher: $f)" } else { "'$($inf.Neu)' [$($x.Art), $($x.Id)]: schon so - unveraendert" })
                         }
                         'pause' { [void](Set-HUWuRingPause -TenantKey $tk -Settings $Settings -Id $x.Id -What $x.What -Action $x.Action); $msg = "$($x.Name) [Update-Ring, $($x.Id)]: $($x.What) $($x.Action)" }
                         'delete' {
@@ -927,13 +933,19 @@ function Start-HUWuRename {
     $g = Get-HUWuSelGroup; if (-not $g) { return }
     if (@(Get-HUWuRenameArts) -notcontains $g.Art) { return }
     $names = Get-HUWuTenantNames
+    $raw0 = @($g.Items)[0].Raw
+    $descAlt = ConvertTo-HUWuDescription "$(if ($raw0 -and $raw0.PSObject.Properties['description']) { $raw0.description })"
     $r = Show-HUWuFormDialog 'Umbenennen' "$($g.Art) umbenennen" "Gilt fuer: $($g.Tenants). Es aendert sich nur der Name - Zuweisungen und Einstellungen bleiben. Tipp: keine Windows-Version in den Namen schreiben, dann stimmt er auch nach der naechsten Zielversion." @(
-        @{ Key = 'Name'; Label = 'Neuer Name'; Value = "$($g.Name)"; Width = 320; Tip = 'Hoechstens 120 Zeichen' })
+        @{ Key = 'Name'; Label = 'Neuer Name'; Value = "$($g.Name)"; Width = 320; Tip = 'Hoechstens 120 Zeichen' }
+        @{ Key = 'Desc'; Label = 'Beschreibung'; Value = $descAlt; Width = 320; Optional = $true; Tip = 'Freier Text, darf leer bleiben. Angezeigt ist die Beschreibung des ersten Tenants - geaendert wird sie nur, wenn du sie hier aenderst.' })
     if (-not $r) { return }
     $neu = ConvertTo-HUWuName "$($r.Name)"
     if (-not $neu) { Show-HUMessage 'Bitte einen Namen eingeben.' -Icon Info; return }
-    # heisst in allen Tenants schon genau so (auch Gross/Klein) = nichts zu tun
-    if (-not @(@($g.Items) | Where-Object { -not [string]::Equals("$($_.Name)", $neu, [StringComparison]::Ordinal) }).Count) { Show-HUMessage 'Der Name ist unveraendert - es gibt nichts zu tun.' -Icon Info; return }
+    $descNeu = ConvertTo-HUWuDescription "$($r.Desc)"
+    $descChanged = -not [string]::Equals($descAlt, $descNeu, [StringComparison]::Ordinal)
+    # heisst in allen Tenants schon genau so (auch Gross/Klein) und die Beschreibung ist nicht angefasst = nichts zu tun
+    $nameChanged = [bool]@(@($g.Items) | Where-Object { -not [string]::Equals("$($_.Name)", $neu, [StringComparison]::Ordinal) }).Count
+    if (-not $nameChanged -and -not $descChanged) { Show-HUMessage 'Name und Beschreibung sind unveraendert - es gibt nichts zu tun.' -Icon Info; return }
     # Gibt es den Namen (gleiche Art) schon? Im selben Tenant waeren es zwei gleichnamige Eintraege in einer Zeile - gesperrt.
     $key = "$($g.Art)|$($neu.ToLower())"
     $merge = @()
@@ -945,12 +957,13 @@ function Start-HUWuRename {
         $merge = @($other | ForEach-Object { $names[$_] } | Select-Object -Unique)
     }
     $work = @(foreach ($it in @($g.Items)) { @{ Tenant = $it.Tenant; Art = $it.Art; Id = $it.Id; Name = $it.Name } })
-    $txt = "$($g.Art) umbenennen in: $($g.Tenants)`n`n  Bisher: $($g.Name)`n  Neu: $neu`n`nZuweisungen und Einstellungen bleiben unveraendert. Der bisherige Stand wird vorher gesichert (%APPDATA%\HU-MultiTenant\WinUpdates-vorher)."
+    $txt = "$($g.Art) $(if ($nameChanged) { 'umbenennen' } else { 'aendern' }) in: $($g.Tenants)`n`n$(if ($nameChanged) { "  Bisher: $($g.Name)`n  Neu: $neu`n" })$(if ($descChanged) { "  Beschreibung: $(if ($descNeu) { $descNeu } else { '(leer)' })`n" })`nZuweisungen und Einstellungen bleiben unveraendert. Der bisherige Stand wird vorher gesichert (%APPDATA%\HU-MultiTenant\WinUpdates-vorher)."
     if ($merge.Count) { $txt += "`n`nDiesen Namen gibt es schon in: $($merge -join ', '). Danach stehen die Eintraege in einer gemeinsamen Zeile." }
     if (-not (Confirm-HU -Warning $txt)) { return }
     if (Test-HUJobRunning 'WuAct') { Show-HUMessage 'Es laeuft noch eine Aenderung - bitte warten.' -Icon Info; return }
     if ($key -ne "$($g.Key)") { $script:WuSelPending = @{ Old = "$($g.Key)"; New = $key } }   # nach dem Neuladen bleibt der Eintrag markiert
-    Start-HUWuJob 'rename' $work @{ NewName = $neu } "Umbenennen in '$neu'"
+    $pp = @{ NewName = $neu }; if ($descChanged) { $pp['Desc'] = $descNeu }
+    Start-HUWuJob 'rename' $work $pp $(if ($nameChanged) { "Umbenennen in '$neu'" } else { "Beschreibung von '$neu'" })
 }
 
 function Start-HUWuDelete {
@@ -1206,6 +1219,7 @@ function Show-HUWuFormDialog([string]$Title, [string]$Head, [string]$Info, [obje
                 if ($f.Check) { $res[$f.Key] = [bool]$e.IsChecked; continue }
                 if ($f.Items) { $res[$f.Key] = "$($e.SelectedItem)"; continue }
                 $v = "$($e.Text)".Trim()
+                if (-not $v -and $f.Optional) { $res[$f.Key] = ''; continue }
                 if (-not $v) { Show-HUMessage "Bitte '$($f.Label)' ausfuellen." -Icon Info -Owner $w; return }
                 if ($f.Int) {
                     $n = 0
