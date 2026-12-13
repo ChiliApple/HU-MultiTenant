@@ -1004,7 +1004,7 @@ function Start-HUWuRestore {
     $noteTxt = $(if (@($plan.Notes).Count) { "`n`nAusgelassen:`n  " + (@($plan.Notes) -join "`n  ") } else { '' })
     if (-not @($plan.Rows).Count) { Show-HUMessage "Der Stand vom $($sel.B.Time.ToString('dd.MM.yyyy HH:mm')) unterscheidet sich in Name, Beschreibung und Einstellungen nicht vom Stand jetzt in $tn - es gibt nichts zurueckzuspielen.$noteTxt" -Icon Info; return }
     $r2 = Show-HUWuFormDialog 'Zurueckspielen' "$tn - Stand vom $($sel.B.Time.ToString('dd.MM.yyyy HH:mm'))" "Angehakte Felder werden auf den Wert der Sicherung gesetzt. Haken entfernen, wenn ein Feld bleiben soll, wie es jetzt ist.$(if (@($plan.Notes).Count) { " Ausgelassen: $(@($plan.Notes) -join '; ')." })" @(
-        foreach ($row in @($plan.Rows)) { @{ Key = "$($row.Field)"; Label = "$($row.Label): jetzt $(& $kurz $row.OldText), Sicherung $(& $kurz $row.NewText)"; Check = $true; Value = $true } })
+        foreach ($row in @($plan.Rows)) { @{ Key = "$($row.Field)"; Label = ("$($row.Label): jetzt $(& $kurz $row.OldText), Sicherung $(& $kurz $row.NewText)" -replace '_', '__'); Check = $true; Value = $true } })
     if (-not $r2) { return }
     $rows = @($plan.Rows | Where-Object { $r2[$_.Field] })
     if (-not $rows.Count) { Show-HUMessage 'Kein Feld angehakt - es gibt nichts zu tun.' -Icon Info; return }

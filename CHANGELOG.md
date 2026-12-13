@@ -17,7 +17,7 @@
 - **Gelöschte Einträge:** Ein gelöschter Ring oder ein gelöschtes Profil lässt sich so nicht wiederherstellen.
 
 ### ✅ Qualität
-- 27 neue Tests.
+- 30 neue Tests.
 
 ## v2.6.35 (Testversion)
 

@@ -244,6 +244,33 @@ Describe 'Zurueckspielen: anwenden (Graph nachgestellt)' {
         [void](Restore-HUWuProfile -TenantKey 't' -Settings $script:S -Art 'Update-Ring' -Id 'r1' -File $script:File -Fields @('qualityUpdatesDeferralPeriodInDays') -Root $script:D3 -BackupRoot $script:Bk -Info $inf)
         "$($inf.Mismatch)" | Should -Match 'Aufschub Qualitaet'
     }
+    It 'nur die Beschreibung: der Name bleibt unberuehrt, auch wenn er doppelte Leerzeichen hat' {
+        $script:Cur.displayName = 'Ring  Neu '; $script:Cur.description = 'neu'
+        $inf = @{}
+        [void](Restore-HUWuProfile -TenantKey 't' -Settings $script:S -Art 'Update-Ring' -Id 'r1' -File $script:File -Fields @('description') -Root $script:D3 -BackupRoot $script:Bk -Info $inf)
+        $pa = @($script:Calls | Where-Object { $_.M -eq 'PATCH' })
+        $pa.Count | Should -Be 1
+        (@($pa[0].B.Keys | Sort-Object) -join ',') | Should -Be '@odata.type,description'
+        [string]::Equals("$($script:Cur.displayName)", 'Ring  Neu ', [StringComparison]::Ordinal) | Should -BeTrue
+        (@($inf.Applied) -join '|') | Should -Be 'Beschreibung: neu -> alt'
+        Should -Invoke -ModuleName HU.WinUpdate Get-HUIntuneGraphAll -Times 0 -Exactly
+    }
+    It 'ein Feld, das nicht in der Vorschau stand, wird nicht geschrieben' {
+        $ex = @{ qualityUpdatesDeferralPeriodInDays = @{ Old = '10'; New = '3' } }
+        { Restore-HUWuProfile -TenantKey 't' -Settings $script:S -Art 'Update-Ring' -Id 'r1' -File $script:File -Fields @('qualityUpdatesDeferralPeriodInDays', 'deadlineGracePeriodInDays') -Expect $ex -Root $script:D3 -BackupRoot $script:Bk } | Should -Throw '*stand nicht in der Vorschau*'
+        { Restore-HUWuProfile -TenantKey 't' -Settings $script:S -Art 'Update-Ring' -Id 'r1' -File $script:File -Expect $ex -Root $script:D3 -BackupRoot $script:Bk } | Should -Throw '*stand nicht in der Vorschau*'
+        @($script:Calls | Where-Object { $_.M -eq 'PATCH' }).Count | Should -Be 0
+    }
+    It 'scheitern die Einstellungen nach dem Namen, sagt die Meldung, was schon geaendert ist' {
+        $script:N = 0
+        Mock -ModuleName HU.WinUpdate Invoke-HUIntuneGraph {
+            if ("$Method" -eq 'PATCH') { $script:N++; if ($script:N -ge 2) { throw 'HTTP 400' }; foreach ($k in @($Body.Keys | Where-Object { $_ -ne '@odata.type' })) { $script:Cur.$k = $Body[$k] }; return }
+            $script:Cur | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+        }
+        { Restore-HUWuProfile -TenantKey 't' -Settings $script:S -Art 'Update-Ring' -Id 'r1' -File $script:File -Root $script:D3 -BackupRoot $script:Bk } | Should -Throw '*Der Name ist schon zurueckgespielt*HTTP 400*'
+        $script:Cur.displayName | Should -Be 'Ring A'
+        $script:Cur.qualityUpdatesDeferralPeriodInDays | Should -Be 10
+    }
     It 'Frist wird auf leer zurueckgesetzt, wenn die Sicherung keine hatte' {
         $b = & $script:NewRing; $b.deadlineForQualityUpdatesInDays = $null
         $n = & $script:Put 't' 'Update-Ring' $b '20261213-093000-000' $script:D3
@@ -278,6 +305,8 @@ Describe 'Zurueckspielen: Oberflaeche' {
         $iJob | Should -BeGreaterThan $iAsk
         $b | Should -Match 'Expect = \$expect'
         $b | Should -Match 'Check = \$true'
+        # Unterstrich im Haken-Text verdoppelt (sonst wird er als Tastenkuerzel verschluckt)
+        $b | Should -Match "-replace '_', '__'"
     }
     It 'der Auftrag reicht Datei, Felder und Vorschau an den Kern und meldet Hinweise als WARN' {
         $script:Ui | Should -Match "Restore-HUWuProfile -TenantKey \`$tk -Settings \`$Settings -Art \`$x\.Art -Id \`$x\.Id -File ""\`$\(\`$P\.File\)"" -Fields @\(\`$P\.Fields\) -Expect \`$P\.Expect -Info \`$inf"

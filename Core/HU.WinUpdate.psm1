@@ -873,6 +873,8 @@ function Restore-HUWuProfile {
     $want = @($Fields | Where-Object { "$_" })
     $rows = @($plan.Rows | Where-Object { -not $want.Count -or $want -contains $_.Field })
     if ($Expect) {
+        # jedes Feld, das geschrieben wuerde, muss in der Vorschau gestanden haben
+        foreach ($r0 in $rows) { if (-not $Expect.ContainsKey("$($r0.Field)")) { throw "$($r0.Label) stand nicht in der Vorschau - nichts geaendert" } }
         foreach ($f in @($Expect.Keys)) {
             $row = @($plan.Rows | Where-Object { $_.Field -eq "$f" })[0]
             if (-not $row) { continue }   # steht inzwischen schon auf dem Wert der Sicherung
@@ -885,14 +887,21 @@ function Restore-HUWuProfile {
     if (-not $rows.Count) { return '' }
     $files = @()
     $nameRow = @($rows | Where-Object { $_.Field -eq 'displayName' })[0]; $descRow = @($rows | Where-Object { $_.Field -eq 'description' })[0]
-    if ($nameRow -or $descRow) {
-        $ra = @{ TenantKey = $TenantKey; Settings = $Settings; Art = $Art; Id = $Id; NewName = $(if ($nameRow) { "$($nameRow.Value)" } else { "$($cur.displayName)" }); BackupRoot = $BackupRoot }
-        if ($descRow) { $ra['Description'] = "$($descRow.Value)" }
-        $files += @(Rename-HUWuProfile @ra)
-    }
     $ch = @{}
     foreach ($r in @($rows | Where-Object { $_.Field -notin 'displayName', 'description' })) { $ch[$r.Field] = $r.Value }
-    if ($ch.Count) { $files += @(Set-HUWuSettings -TenantKey $TenantKey -Settings $Settings -Art $Art -Id $Id -Changes $ch -BackupRoot $BackupRoot) }
+    if ($nameRow) {
+        # nur wenn der Name wirklich zurueckgespielt wird: ueber das Umbenennen (prueft frisch, ob der Name im Tenant frei ist)
+        $ra = @{ TenantKey = $TenantKey; Settings = $Settings; Art = $Art; Id = $Id; NewName = "$($nameRow.Value)"; BackupRoot = $BackupRoot }
+        if ($descRow) { $ra['Description'] = "$($descRow.Value)" }
+        $files += @(Rename-HUWuProfile @ra)
+    } elseif ($descRow) { $ch['description'] = "$($descRow.Value)" }   # ohne Haken beim Namen bleibt der Name unberuehrt, auch ein Name mit doppelten Leerzeichen
+    if ($ch.Count) {
+        try { $files += @(Set-HUWuSettings -TenantKey $TenantKey -Settings $Settings -Art $Art -Id $Id -Changes $ch -BackupRoot $BackupRoot) }
+        catch {
+            if ($nameRow) { throw "Der Name$(if ($descRow) { ' und die Beschreibung sind' } else { ' ist' }) schon zurueckgespielt (vorher: $(@($files | Where-Object { $_ })[0])), die Einstellungen nicht: $($_.Exception.Message)" }
+            throw
+        }
+    }
     if ($Info) { $Info['Applied'] = @($rows | ForEach-Object { "$($_.Label): $($_.OldText) -> $($_.NewText)" }) }
     # zuruecklesen: steht jetzt, was in der Sicherung stand? (Intune kann kurz verzoegert sein - dann Hinweis, kein Fehler)
     try {
