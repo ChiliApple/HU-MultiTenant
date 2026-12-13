@@ -570,7 +570,7 @@ function Set-HUWuSettings {
     foreach ($k in $Changes.Keys) {
         if ($before -and $before.PSObject.Properties[$k]) {
             $old = ConvertTo-Json -InputObject $before.$k -Depth 10 -Compress; $new = ConvertTo-Json -InputObject $Changes[$k] -Depth 10 -Compress
-            if ($old -eq $new) { continue }
+            if ([string]::Equals($old, $new, [StringComparison]::Ordinal)) { continue }   # genau gleich (-eq wuerde Gross/Klein uebergehen: Umbenennen)
         }
         $body[$k] = $Changes[$k]
     }
@@ -578,6 +578,44 @@ function Set-HUWuSettings {
     $file = Save-HUWuBefore $TenantKey $Art $before $BackupRoot
     [void](Invoke-HUIntuneGraph -TenantKey $TenantKey -Settings $Settings -Endpoint "$($e.Ep)/$Id" -Method PATCH -Body $body)
     return $file
+}
+
+# Name eines Rings/Profils bereinigen (Eingabe, Vorlagendatei, Zusatzmodul): Steuer- und unsichtbare Zeichen weg,
+# Leerraum zusammengezogen, hoechstens 120 Zeichen.
+function ConvertTo-HUWuName([string]$Name) {
+    $n = ([regex]::Replace("$Name", '[\p{Cc}\p{Cf}]', ' ') -replace '\s+', ' ').Trim()
+    if ($n.Length -gt 120) { $n = $n.Substring(0, 120) }
+    return $n
+}
+
+# Arten, die sich umbenennen lassen (App und Zusatzmodule fragen hier nach).
+# Qualitaets-Update (Hotpatch-Richtlinie) fehlt: dort ist das Aendern des Namens nicht erprobt.
+$script:HUWuRenameArts = @('Update-Ring', 'Feature-Update', 'Treiber-Update', 'Expedite')
+function Get-HUWuRenameArts { return @($script:HUWuRenameArts) }
+
+# Umbenennen (PATCH displayName ueber Set-HUWuSettings: vorher sichern, nur senden, was sich aendert).
+# Gibt es den neuen Namen bei derselben Art in diesem Tenant schon (frisch aus Intune, ohne Gross/Klein), wird abgelehnt:
+# gleichnamige Eintraege stehen in der Anzeige in einer Zeile - Zuweisen, Speichern und Loeschen traefen dann beide.
+# Aendert sich nur die Gross-/Kleinschreibung, ist es derselbe Eintrag und erlaubt.
+# Rueckgabe: Pfad der Sicherung, '' = hiess schon so. -Info (Hashtable) bekommt: Alt, Neu.
+function Rename-HUWuProfile {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$TenantKey, [Parameter(Mandatory)]$Settings, [Parameter(Mandatory)][string]$Art, [Parameter(Mandatory)][string]$Id,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$NewName, [string]$BackupRoot = '', [hashtable]$Info = $null)
+    $e = Get-HUWuEpInfo $Art; Assert-HUWuId $Id
+    if ($script:HUWuRenameArts -notcontains $Art) { throw "$Art laesst sich hier nicht umbenennen" }
+    $neu = ConvertTo-HUWuName $NewName
+    if (-not $neu) { throw 'Neuer Name fehlt' }
+    $cur = Invoke-HUIntuneGraph -TenantKey $TenantKey -Settings $Settings -Endpoint "$($e.Ep)/$Id"
+    if (-not $cur -or -not $cur.PSObject.Properties['displayName']) { throw "'$Id' nicht lesbar - nichts geaendert" }
+    $alt = "$($cur.displayName)"
+    if ($Info) { $Info['Alt'] = $alt; $Info['Neu'] = $neu }
+    if ([string]::Equals($alt, $neu, [StringComparison]::Ordinal)) { return '' }
+    if (-not [string]::Equals($alt, $neu, [StringComparison]::OrdinalIgnoreCase)) {
+        $have = @(Get-HUWuExistingNames -TenantKey $TenantKey -Settings $Settings -Art $Art)
+        if (@($have | Where-Object { [string]::Equals("$_", $neu, [StringComparison]::OrdinalIgnoreCase) }).Count) { throw "$Art '$neu' gibt es in diesem Tenant schon - nicht umbenannt (zwei gleichnamige Eintraege lassen sich nicht getrennt bearbeiten)" }
+    }
+    return (Set-HUWuSettings -TenantKey $TenantKey -Settings $Settings -Art $Art -Id $Id -Changes @{ displayName = $neu } -BackupRoot $BackupRoot)
 }
 
 # Ring: Pause setzen/aufheben (What quality|feature, Action pause|resume|extend)
@@ -726,8 +764,7 @@ function Read-HUWuExportFile([string]$Path) {
     if (@($j.Items).Count -gt 50) { throw 'Zu viele Eintraege (max. 50)' }
     return @(foreach ($it in @($j.Items)) {
             if (-not $script:HUWuEp.ContainsKey("$($it.Art)") -or -not "$($it.Name)") { continue }
-            $name = ([regex]::Replace("$($it.Name)", '[\p{Cc}\p{Cf}]', ' ') -replace '\s+', ' ').Trim()
-            if ($name.Length -gt 120) { $name = $name.Substring(0, 120) }
+            $name = ConvertTo-HUWuName "$($it.Name)"
             if (-not $name) { continue }
             $h = @{}
             foreach ($pp in @($it.Body.PSObject.Properties)) {
@@ -816,7 +853,7 @@ function Get-HUWuPolicyGroups([object[]]$Inventories, [hashtable]$TenantNames = 
     }
 }
 
-Export-ModuleMember -Function Add-HUWuCrossHints, Get-HUWuExistingNames, Get-HUWuRange, Assert-HUWuId, Get-HUWuActiveHoursHint, ConvertTo-HUWuCleanValue, ConvertTo-HUWuExportBody, New-HUWuExportDoc, Read-HUWuExportFile, New-HUWuFromBody, New-HUWuRing, New-HUWuRingBody, New-HUWuDriverProfile, Get-HUWuEpInfo, Save-HUWuBefore, ConvertTo-HUWuTarget, Get-HUWuTargetKey, Set-HUWuAssignment, Set-HUWuSettings, Set-HUWuRingPause,
+Export-ModuleMember -Function Add-HUWuCrossHints, ConvertTo-HUWuName, Get-HUWuRenameArts, Rename-HUWuProfile, Get-HUWuExistingNames, Get-HUWuRange, Assert-HUWuId, Get-HUWuActiveHoursHint, ConvertTo-HUWuCleanValue, ConvertTo-HUWuExportBody, New-HUWuExportDoc, Read-HUWuExportFile, New-HUWuFromBody, New-HUWuRing, New-HUWuRingBody, New-HUWuDriverProfile, Get-HUWuEpInfo, Save-HUWuBefore, ConvertTo-HUWuTarget, Get-HUWuTargetKey, Set-HUWuAssignment, Set-HUWuSettings, Set-HUWuRingPause,
     Get-HUWuCatalogChoices, New-HUWuFeatureProfile, Remove-HUWuProfile, Get-HUWuAssignmentsFresh, ConvertTo-HUWuRollout, New-HUWuExpedite, Invoke-HUWuDriverAction, Get-HUWuPolicyGroups,
     ConvertTo-HUWuJoinText, ConvertTo-HUWuDriverRow, Get-HUWuDriverMatrix, Get-HUWuBuildInfo, ConvertFrom-HUWuCatalog, Get-HUWuPatchState, Get-HUWuMissingCount, Get-HUWuLatestText, Get-HUWuInventory,
     ConvertTo-HUWuPolicyRow, Get-HUWuMatrix, Get-HUWuSummary, Get-HUWuAssignText

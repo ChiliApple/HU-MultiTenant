@@ -17,6 +17,7 @@ $script:WuDevFilter = ''     # Version, auf die die Geraeteliste eingeschraenkt 
 $script:WuRows = @()
 $script:WuGroups = @{}       # Key (Art|name) -> zusammengefasster Eintrag (Ringe und Profile)
 $script:WuSelKey = ''        # markierter Eintrag in Ringe und Profile
+$script:WuSelPending = $null # Umbenennen laeuft: @{ Old; New } - die Markierung zieht mit, sobald der alte Name weg ist
 $script:WuChoices = $null    # Zielversionen und beschleunigbare Updates aus dem Katalog
 $script:WuChoicesError = ''  # warum die Auswahl nicht gelesen werden konnte (074 B18)
 $script:WuLoadTries = 0      # Neustarts des Lesens ohne Ergebnis hintereinander (074 B18)
@@ -225,7 +226,7 @@ function Update-HUWuView {
         }
         'devices' {
             $c['lblWuTitle'].Text = "Ger$([char]0xE4)te$(if ($script:WuDevFilter) { ": $($script:WuDevFilter)" })"
-            $c['lblWuHint'].Text = "Patchstand: aktuell = neuestes Sicherheitsupdate des Builds, 1 Update fehlt = etwa einen Monat zurueck, veraltet = zwei oder mehr fehlen. Fehlende Updates -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { 'Ansicht links neu waehlen hebt die Einschraenkung auf.' })"
+            $c['lblWuHint'].Text = "Patchstand: aktuell = neuestes Sicherheitsupdate des Builds, 1 Update fehlt = etwa einen Monat zurueck, veraltet = zwei oder mehr fehlen. Fehlende Updates -1 = unbekannt. Spaltenkopf anklicken zum Sortieren. $(if ($script:WuDevFilter) { "Nur diese Version - links auf 'Geraete' klicken zeigt wieder alle." })"
             $rows = @($invs | ForEach-Object { @($_.Devices) } | Where-Object { (-not $script:WuDevFilter -or $_.Version -eq $script:WuDevFilter) -and (Test-HUWuDeviceFilter $_) } |
                     ForEach-Object { [pscustomobject][ordered]@{ Tenant = $names[$_.Tenant]; Geraet = $_.Geraet; Benutzer = $_.Benutzer; Version = $_.Version; Build = $_.Build; Patchstand = (Get-HUWuPatchText $_.Patchstand); 'Fehlende Updates' = $(if ($null -ne $_.Fehlend) { [int]$_.Fehlend } else { -1 }); 'Letzter Sync' = $_.LetzterSync; Beitritt = $(if ($_.PSObject.Properties['Beitritt']) { $_.Beitritt } else { '' }); Besitz = $_.Besitz; Modell = $_.Modell } } |
                     Sort-Object @{ e = { $_.'Fehlende Updates' }; Descending = $true }, Tenant, Geraet)
@@ -245,6 +246,12 @@ function Update-HUWuView {
     $script:WuRows = $rows
     # DataTable statt PowerShell-Objekte: WPF kann dann per Klick auf den Spaltenkopf sortieren (Zahlen als Zahlen)
     $c['gridWu'].ItemsSource = (ConvertTo-HUWuDataTable $rows).DefaultView
+    # Nach dem Umbenennen: der alte Name ist weg, der neue da -> Markierung zieht mit (scheitert es, bleibt sie beim alten)
+    $sp = $script:WuSelPending
+    if ($sp -and $script:WuView -eq 'policies' -and -not $f -and $script:WuGroups.ContainsKey("$($sp.New)") -and -not $script:WuGroups.ContainsKey("$($sp.Old)")) {
+        if ($script:WuSelKey -eq "$($sp.Old)") { $script:WuSelKey = "$($sp.New)" }
+        $script:WuSelPending = $null
+    }
     # markierten Eintrag nach dem Neuaufbau wieder markieren (Ringe und Profile)
     if ($script:WuView -eq 'policies' -and $script:WuSelKey) {
         foreach ($rv in @($c['gridWu'].ItemsSource)) { if ("$($rv['Key'])" -eq $script:WuSelKey) { $c['gridWu'].SelectedItem = $rv; break } }
@@ -317,6 +324,12 @@ function Register-HUWinUpdateHandlers {
             $it = $script:Controls['lstWuView'].SelectedItem
             if ($it) { $script:WuView = "$($it.Tag)"; $script:WuDevFilter = ''; Update-HUWuView }
         })
+    # Klick auf die schon markierte Ansicht loest kein SelectionChanged aus: dann die Einschraenkung auf eine Version aufheben
+    $c['lstWuView'].Add_PreviewMouseLeftButtonUp({
+            if (-not $script:WuDevFilter) { return }
+            $it = $script:Controls['lstWuView'].SelectedItem
+            if ($it -and "$($it.Tag)" -eq $script:WuView) { $script:WuDevFilter = ''; Update-HUWuView }
+        })
     $c['txtWuFilter'].Add_TextChanged({
             $script:Controls['lblWuFilterHint'].Visibility = $(if ($script:Controls['txtWuFilter'].Text) { 'Collapsed' } else { 'Visible' })
             Update-HUWuView
@@ -345,6 +358,7 @@ function Register-HUWinUpdateHandlers {
     $c['btnWuPauseQ'].Add_Click({ Start-HUWuPause 'quality' })
     $c['btnWuPauseF'].Add_Click({ Start-HUWuPause 'feature' })
     $c['btnWuResume'].Add_Click({ Start-HUWuPause 'resume' })
+    $c['btnWuRename'].Add_Click({ Start-HUWuRename })
     $c['btnWuDelete'].Add_Click({ Start-HUWuDelete })
     $c['btnWuNewFeat'].Add_Click({ Start-HUWuNew 'feature' })
     $c['btnWuNewExp'].Add_Click({ Start-HUWuNew 'expedite' })
@@ -382,7 +396,10 @@ function Register-HUWinUpdateHandlers {
             $it = $script:Controls['gridWu'].SelectedItem
             $ver = Get-HUWuCell $it 'Version'
             if ($script:WuView -eq 'matrix' -and $ver) {
-                $script:WuView = 'devices'; $script:WuDevFilter = $ver
+                # links "Geraete" markieren (sonst bliebe "Uebersicht" markiert und ein Klick darauf taete nichts);
+                # das Markieren leert die Einschraenkung, deshalb wird sie danach gesetzt
+                $script:WuView = 'devices'; Select-HUWuView 'devices'
+                $script:WuDevFilter = $ver
                 Update-HUWuView
             }
             elseif ($script:WuView -eq 'drivers' -and (Get-HUWuCell $it 'Treiber')) {
@@ -482,6 +499,7 @@ function Show-HUWuDetail {
     }
     $c['btnWuSave'].Visibility = $(if ($g.Art -in 'Update-Ring', 'Feature-Update', 'Treiber-Update') { 'Visible' } else { 'Collapsed' })
     foreach ($b in 'btnWuPauseQ', 'btnWuPauseF', 'btnWuResume') { $c[$b].Visibility = $(if ($ring) { 'Visible' } else { 'Collapsed' }) }
+    $c['btnWuRename'].Visibility = $(if (@(Get-HUWuRenameArts) -contains $g.Art) { 'Visible' } else { 'Collapsed' })
     $c['btnWuDelete'].Visibility = $(if ($g.Art -in 'Feature-Update', 'Expedite', 'Treiber-Update', 'Update-Ring') { 'Visible' } else { 'Collapsed' })
     $c['btnWuDelete'].ToolTip = $(if ($g.Art -eq 'Update-Ring') { 'Update-Ring in allen genannten Tenants loeschen (mit Rueckfrage) - nur wenn er nicht zugewiesen ist' } else { 'Profil in allen genannten Tenants loeschen (mit Rueckfrage, Stand wird vorher gesichert)' })
     # Alle Geraete / Alle Benutzer nur bei Ringen (Profile: nur Geraetegruppen)
@@ -568,6 +586,11 @@ function Start-HUWuJob([string]$Op, [object[]]$Work, [hashtable]$P, [string]$Wha
                             # 074 B17: was gesetzt werden sollte, steht im Protokoll (gesendet wird je Tenant nur, was dort anders war)
                             $soll = (@($P.Changes.Keys | Sort-Object | ForEach-Object { "$_=$(ConvertTo-Json -InputObject $P.Changes[$_] -Compress -Depth 5)" }) -join ', ')
                             $msg = $(if ($f) { "$($x.Name) [$($x.Art), $($x.Id)]: gespeichert - $soll (vorher: $f)" } else { "$($x.Name) [$($x.Art), $($x.Id)]: schon so eingestellt - unveraendert ($soll)" })
+                        }
+                        'rename' {
+                            $inf = @{}
+                            $f = Rename-HUWuProfile -TenantKey $tk -Settings $Settings -Art $x.Art -Id $x.Id -NewName "$($P.NewName)" -Info $inf
+                            $msg = $(if ($f) { "'$($inf.Alt)' [$($x.Art), $($x.Id)]: umbenannt in '$($inf.Neu)' (vorher: $f)" } else { "'$($inf.Neu)' [$($x.Art), $($x.Id)]: heisst schon so - unveraendert" })
                         }
                         'pause' { [void](Set-HUWuRingPause -TenantKey $tk -Settings $Settings -Id $x.Id -What $x.What -Action $x.Action); $msg = "$($x.Name) [Update-Ring, $($x.Id)]: $($x.What) $($x.Action)" }
                         'delete' {
@@ -744,6 +767,37 @@ function Start-HUWuPause([string]$What) {
         else { "$wt fuer '$($g.Name)' pausieren in: $($g.Tenants)?`n`nDie Pause gilt 35 Tage ab jetzt (laeuft schon eine, wird sie auf 35 Tage ab jetzt verlaengert). Danach holen die Geraete die Updates automatisch." })
     if (-not (Confirm-HU -Warning $txt)) { return }
     Start-HUWuJob 'pause' $work.ToArray() @{} "Pause: $wt"
+}
+
+# Umbenennen: ein Name fuer den markierten Eintrag in allen genannten Tenants. Zuweisungen und Einstellungen bleiben.
+function Start-HUWuRename {
+    $g = Get-HUWuSelGroup; if (-not $g) { return }
+    if (@(Get-HUWuRenameArts) -notcontains $g.Art) { return }
+    $names = Get-HUWuTenantNames
+    $r = Show-HUWuFormDialog 'Umbenennen' "$($g.Art) umbenennen" "Gilt fuer: $($g.Tenants). Es aendert sich nur der Name - Zuweisungen und Einstellungen bleiben. Tipp: keine Windows-Version in den Namen schreiben, dann stimmt er auch nach der naechsten Zielversion." @(
+        @{ Key = 'Name'; Label = 'Neuer Name'; Value = "$($g.Name)"; Width = 320; Tip = 'Hoechstens 120 Zeichen' })
+    if (-not $r) { return }
+    $neu = ConvertTo-HUWuName "$($r.Name)"
+    if (-not $neu) { Show-HUMessage 'Bitte einen Namen eingeben.' -Icon Info; return }
+    # heisst in allen Tenants schon genau so (auch Gross/Klein) = nichts zu tun
+    if (-not @(@($g.Items) | Where-Object { -not [string]::Equals("$($_.Name)", $neu, [StringComparison]::Ordinal) }).Count) { Show-HUMessage 'Der Name ist unveraendert - es gibt nichts zu tun.' -Icon Info; return }
+    # Gibt es den Namen (gleiche Art) schon? Im selben Tenant waeren es zwei gleichnamige Eintraege in einer Zeile - gesperrt.
+    $key = "$($g.Art)|$($neu.ToLower())"
+    $merge = @()
+    if ($key -ne "$($g.Key)" -and $script:WuGroups.ContainsKey($key)) {
+        $mine = @(@($g.Items) | ForEach-Object { $_.Tenant })
+        $other = @(@($script:WuGroups[$key].Items) | ForEach-Object { $_.Tenant })
+        $hit = @($other | Where-Object { $mine -contains $_ } | ForEach-Object { $names[$_] } | Select-Object -Unique)
+        if ($hit.Count) { Show-HUMessage "$($g.Art) '$neu' gibt es schon in: $($hit -join ', ').`n`nZwei gleichnamige Eintraege stehen in einer Zeile und lassen sich nicht getrennt bearbeiten. Bitte einen anderen Namen waehlen." -Icon Warning; return }
+        $merge = @($other | ForEach-Object { $names[$_] } | Select-Object -Unique)
+    }
+    $work = @(foreach ($it in @($g.Items)) { @{ Tenant = $it.Tenant; Art = $it.Art; Id = $it.Id; Name = $it.Name } })
+    $txt = "$($g.Art) umbenennen in: $($g.Tenants)`n`n  Bisher: $($g.Name)`n  Neu: $neu`n`nZuweisungen und Einstellungen bleiben unveraendert. Der bisherige Stand wird vorher gesichert (%APPDATA%\HU-MultiTenant\WinUpdates-vorher)."
+    if ($merge.Count) { $txt += "`n`nDiesen Namen gibt es schon in: $($merge -join ', '). Danach stehen die Eintraege in einer gemeinsamen Zeile." }
+    if (-not (Confirm-HU -Warning $txt)) { return }
+    if (Test-HUJobRunning 'WuAct') { Show-HUMessage 'Es laeuft noch eine Aenderung - bitte warten.' -Icon Info; return }
+    if ($key -ne "$($g.Key)") { $script:WuSelPending = @{ Old = "$($g.Key)"; New = $key } }   # nach dem Neuladen bleibt der Eintrag markiert
+    Start-HUWuJob 'rename' $work @{ NewName = $neu } "Umbenennen in '$neu'"
 }
 
 function Start-HUWuDelete {

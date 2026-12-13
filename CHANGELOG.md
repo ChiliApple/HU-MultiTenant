@@ -1,5 +1,16 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.31 (Testversion)
+
+### 🪟 WIN-Updates
+- **Ringe und Profile umbenennen:** Unter "Ringe und Profile" gibt es neben "Löschen ..." den Knopf "Umbenennen ...". Der neue Name gilt in allen Tenants der markierten Zeile.
+  - Zuweisungen und Einstellungen bleiben unverändert, der bisherige Stand wird vorher gesichert.
+  - Geht für Update-Ringe, Feature-Updates, Treiber-Richtlinien und Expedites.
+  - Gibt es den neuen Namen bei derselben Art in einem dieser Tenants schon, wird dort nicht umbenannt. Zwei gleichnamige Einträge stünden in einer Zeile und ließen sich nicht getrennt bearbeiten.
+  - Die markierte Zeile bleibt nach dem Umbenennen markiert.
+- **Zurück zu allen Geräten:** Nach einem Doppelklick auf eine Version in der Übersicht ist links jetzt "Geräte" markiert. Ein Klick auf "Geräte" zeigt wieder alle Versionen. Bisher blieb "Übersicht" markiert und ein Klick darauf tat nichts.
+- **Umbenennen nur in Groß- und Kleinschreibung:** Speichern erkennt jetzt auch Werte, die sich nur in der Groß- und Kleinschreibung unterscheiden, als geändert.
+
 ## v2.6.30 (Testversion)
 
 ### 💾 App-Sicherung
