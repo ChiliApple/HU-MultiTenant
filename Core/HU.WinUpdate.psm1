@@ -722,6 +722,187 @@ function Rename-HUWuProfile {
     return (Set-HUWuSettings -TenantKey $TenantKey -Settings $Settings -Art $Art -Id $Id -Changes $ch -BackupRoot $BackupRoot)
 }
 
+# ============================================================================
+# Zurueckspielen aus dem Stand vorher (ab 2.6.36): nur Name, Beschreibung und die Einstellungen, die sich auch im
+# Detailbereich aendern lassen. Bewusst nicht: Zuweisungen, Staffelung (rolloutSettings), Pausen, Freigabeart.
+# Feste Feldliste je Art mit Pruefung von Typ und Wertebereich - eine Sicherungsdatei ist eine Datei auf der Platte
+# und koennte veraendert sein. Ein Feld, das in der Sicherung fehlt, wird nie angefasst (fehlt ist nicht null).
+# ============================================================================
+$script:HUWuRestoreMaxBytes = 2MB
+$script:HUWuRestoreFields = @{
+    'Update-Ring'    = @(
+        @{ F = 'qualityUpdatesDeferralPeriodInDays'; L = 'Aufschub Qualitaet (Tage)'; K = 'int'; Null = $false }
+        @{ F = 'featureUpdatesDeferralPeriodInDays'; L = 'Aufschub Feature (Tage)'; K = 'int'; Null = $false }
+        @{ F = 'deadlineForQualityUpdatesInDays'; L = 'Frist Qualitaet (Tage)'; K = 'int'; Null = $true }
+        @{ F = 'deadlineForFeatureUpdatesInDays'; L = 'Frist Feature (Tage)'; K = 'int'; Null = $true }
+        @{ F = 'deadlineGracePeriodInDays'; L = 'Nachfrist (Tage)'; K = 'int'; Null = $true }
+        @{ F = 'skipChecksBeforeRestart'; L = 'Neustart-Pruefung ueberspringen'; K = 'bool' }
+        @{ F = 'allowWindows11Upgrade'; L = 'Windows 10 auf Windows 11 heben'; K = 'bool' }
+        @{ F = 'userPauseAccess'; L = 'Benutzer duerfen pausieren'; K = 'enum'; Values = @('notConfigured', 'enabled', 'disabled') }
+        @{ F = 'installationSchedule'; L = 'Aktive Zeit'; K = 'hours' }
+    )
+    'Feature-Update' = @(
+        @{ F = 'featureUpdateVersion'; L = 'Zielversion'; K = 'version' }
+        @{ F = 'installLatestWindows10OnWindows11IneligibleDevice'; L = 'Nicht geeignete Windows-10-Geraete auf das neueste Windows 10'; K = 'bool' }
+    )
+    'Treiber-Update' = @(
+        @{ F = 'deploymentDeferralInDays'; L = 'Aufschub (Tage)'; K = 'int'; Null = $false; Auto = $true }
+    )
+    'Expedite'       = @()
+}
+$script:HUWuRestoreCommon = @(
+    @{ F = 'displayName'; L = 'Name'; K = 'name' }
+    @{ F = 'description'; L = 'Beschreibung'; K = 'desc' }
+)
+# Felder, die sich zurueckspielen lassen (Name und Beschreibung zuerst)
+function Get-HUWuRestoreFields([string]$Art) {
+    if (-not $script:HUWuRestoreFields.ContainsKey($Art)) { return @() }
+    return @($script:HUWuRestoreCommon) + @($script:HUWuRestoreFields[$Art])
+}
+
+# Wert eines Feldes aus einem Objekt (Sicherung oder Stand jetzt) pruefen und vereinheitlichen.
+# Rueckgabe: Has (Feld vorhanden), Ok (Wert gueltig), Value (fuer den PATCH), Text (fuer Anzeige und Vergleich).
+function ConvertTo-HUWuRestoreValue([hashtable]$Spec, $Obj) {
+    $r = [pscustomobject]@{ Has = $false; Ok = $false; Value = $null; Text = '' }
+    if ($null -eq $Obj -or -not $Obj.PSObject.Properties[$Spec.F]) { return $r }
+    $r.Has = $true
+    $v = $Obj.PSObject.Properties[$Spec.F].Value
+    switch ($Spec.K) {
+        'int' {
+            if ($null -eq $v) { if ($Spec.Null) { $r.Ok = $true; $r.Text = '(keine)' }; break }
+            if ($v -isnot [int] -and $v -isnot [long]) { break }   # Text wie "5" oder Kommazahlen werden nicht geraten
+            $rg = Get-HUWuRange $Spec.F
+            if ($v -lt $rg[0] -or $v -gt $rg[1]) { break }
+            $r.Ok = $true; $r.Value = [int]$v; $r.Text = "$([int]$v)"
+        }
+        'bool' { if ($v -is [bool]) { $r.Ok = $true; $r.Value = $v; $r.Text = $(if ($v) { 'ja' } else { 'nein' }) } }   # "false" als Text waere sonst wahr
+        'enum' { if ($v -is [string] -and @($Spec.Values) -ccontains $v) { $r.Ok = $true; $r.Value = $v; $r.Text = $(switch ($v) { 'enabled' { 'ja' } 'disabled' { 'nein' } default { 'nicht festgelegt' } }) } }
+        'version' { if ($v -is [string] -and $v -cmatch '^Windows \d{2}, version [0-9A-Za-z]{2,10}\z') { $r.Ok = $true; $r.Value = $v; $r.Text = $v } }
+        'hours' {
+            if ($null -eq $v -or $v -is [string] -or $v -is [ValueType] -or "$($v.'@odata.type')" -ne '#microsoft.graph.windowsUpdateActiveHoursInstall') { break }
+            $s = ConvertTo-HUWuTimeText "$($v.activeHoursStart)"; $e = ConvertTo-HUWuTimeText "$($v.activeHoursEnd)"
+            if (-not $s -or -not $e -or $s -eq $e) { break }
+            $r.Ok = $true; $r.Value = (New-HUWuActiveHours $s $e); $r.Text = "$s-$e"
+        }
+        'name' { if ($v -is [string]) { $n = ConvertTo-HUWuName $v; if ($n) { $r.Ok = $true; $r.Value = $n; $r.Text = $n } } }
+        'desc' { if ($null -eq $v -or $v -is [string]) { $d = ConvertTo-HUWuDescription "$v"; $r.Ok = $true; $r.Value = $d; $r.Text = $(if ($d) { $d } else { '(leer)' }) } }
+    }
+    return $r
+}
+
+# Plan: welche Felder der Sicherung weichen vom Stand jetzt ab? Reine Rechnung, kein Zugriff auf Intune.
+# Rows: Field, Label, OldText (jetzt), NewText (Sicherung), Value. Notes: was ausgelassen wird und warum.
+function Get-HUWuRestorePlan([string]$Art, $Backup, $Current) {
+    $rows = New-Object System.Collections.Generic.List[object]; $notes = New-Object System.Collections.Generic.List[string]
+    foreach ($sp in @(Get-HUWuRestoreFields $Art)) {
+        $b = ConvertTo-HUWuRestoreValue $sp $Backup
+        if (-not $b.Has) { continue }
+        if (-not $b.Ok) { $notes.Add("$($sp.L): Wert in der Sicherung nicht verwendbar - ausgelassen"); continue }
+        $c = ConvertTo-HUWuRestoreValue $sp $Current
+        if ($sp.K -eq 'hours' -and -not $c.Ok) { $notes.Add("$($sp.L): der Ring nutzt jetzt keine aktiven Stunden - ausgelassen"); continue }
+        if ($sp.Auto -and "$($Current.PSObject.Properties['approvalType'] | ForEach-Object { $_.Value })" -ne 'automatic') { $notes.Add("$($sp.L): gilt nur bei automatischer Freigabe - ausgelassen"); continue }
+        if ($c.Has -and $c.Ok -and [string]::Equals($c.Text, $b.Text, [StringComparison]::Ordinal)) { continue }
+        # fehlende und leere Beschreibung gelten als gleich
+        if ($sp.K -eq 'desc' -and -not $c.Has -and -not $b.Value) { continue }
+        $rows.Add([pscustomobject]@{ Field = "$($sp.F)"; Label = "$($sp.L)"; OldText = $(if (-not $c.Has) { '(nicht gesetzt)' } elseif (-not $c.Ok) { '(anderer Wert)' } else { $c.Text }); NewText = $b.Text; Value = $b.Value })
+    }
+    return [pscustomobject]@{ Rows = $rows.ToArray(); Notes = $notes.ToArray() }
+}
+
+# Dateiname-Anfang der Sicherungen eines Eintrags (wie Save-HUWuBefore)
+function Get-HUWuBeforePrefix([string]$TenantKey, [string]$Art, [string]$Id) { return (("$TenantKey`_$Art`_$Id" -replace '[^A-Za-z0-9_.-]', '_') + '_') }
+
+# Sicherungen eines Eintrags, neueste zuerst: File (nur Dateiname), Time (aus dem Dateinamen), Name (Name damals).
+# Zu grosse oder nicht lesbare Dateien fehlen in der Liste.
+function Get-HUWuBeforeFiles([string]$TenantKey, [string]$Art, [string]$Id, [string]$Root = '', [int]$Max = 30) {
+    if (-not $Root) { $Root = Get-HUWuBeforeRoot }
+    if (-not "$Id".Trim() -or -not (Test-Path -LiteralPath $Root)) { return @() }
+    $pre = Get-HUWuBeforePrefix $TenantKey $Art $Id
+    $rx = '^' + [regex]::Escape($pre) + '(\d{8}-\d{6}-\d{3})\.json$'
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($f in @(Get-ChildItem -LiteralPath $Root -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $rx } | Sort-Object Name -Descending)) {
+        if ($out.Count -ge $Max) { break }
+        if ($f.Length -gt $script:HUWuRestoreMaxBytes) { continue }
+        $t = [datetime]::MinValue
+        if (-not [datetime]::TryParseExact(([regex]::Match($f.Name, $rx).Groups[1].Value), 'yyyyMMdd-HHmmss-fff', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$t)) { continue }
+        $n = ''
+        try { $n = "$((Read-HUWuBeforeFile -TenantKey $TenantKey -Art $Art -Id $Id -File $f.Name -Root $Root).displayName)" } catch { continue }
+        $out.Add([pscustomobject]@{ File = $f.Name; Time = $t; Name = (ConvertTo-HUWuName $n) })
+    }
+    return $out.ToArray()
+}
+
+# Eine Sicherung lesen. -File ist nur der Dateiname: er muss zum Eintrag passen und im Sicherungsordner liegen,
+# die Id in der Datei muss die des Eintrags sein.
+function Read-HUWuBeforeFile {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$TenantKey, [Parameter(Mandatory)][string]$Art, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$File, [string]$Root = '')
+    if (-not $Root) { $Root = Get-HUWuBeforeRoot }
+    [void](Get-HUWuEpInfo $Art); Assert-HUWuId $Id
+    $pre = Get-HUWuBeforePrefix $TenantKey $Art $Id
+    if ($File -notmatch ('^' + [regex]::Escape($pre) + '\d{8}-\d{6}-\d{3}\.json$')) { throw 'Die Sicherung gehoert nicht zu diesem Eintrag' }
+    $p = Join-Path $Root $File
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "Sicherung '$File' nicht gefunden" }
+    if ((Get-Item -LiteralPath $p).Length -gt $script:HUWuRestoreMaxBytes) { throw "Sicherung '$File' ist zu gross" }
+    $txt = [IO.File]::ReadAllText($p)
+    if (-not $txt.TrimStart([char]0xFEFF, ' ', "`t", "`r", "`n").StartsWith('{')) { throw "Sicherung '$File' ist keine lesbare Sicherung" }
+    $j = $null
+    try { $j = $txt | ConvertFrom-Json } catch { throw "Sicherung '$File' ist nicht lesbar" }
+    if (-not $j -or -not $j.PSObject.Properties['id'] -or -not [string]::Equals("$($j.id)", $Id, [StringComparison]::OrdinalIgnoreCase)) { throw "Sicherung '$File' gehoert zu einem anderen Eintrag" }
+    $ty = "$($j.PSObject.Properties['@odata.type'] | ForEach-Object { $_.Value })"
+    if ($ty -and $ty -ne (Get-HUWuEpInfo $Art).Type) { throw "Sicherung '$File' ist kein $Art" }
+    return $j
+}
+
+# Zurueckspielen: Felder einer Sicherung wieder in Intune setzen.
+# -Fields: nur diese Felder (bestaetigt in der Vorschau). -Expect: Feld -> @{ Old; New } wie in der Vorschau gezeigt;
+# weicht der frische Stand davon ab, wird nichts geaendert. Der Name laeuft ueber Rename-HUWuProfile (gleicher Name im Tenant gesperrt).
+# Vor jeder Aenderung wird der Stand jetzt gesichert. Danach wird zurueckgelesen.
+# Rueckgabe: Pfad der Sicherung des Stands jetzt, '' = nichts zu aendern.
+# -Info (Hashtable) bekommt: Applied (Text je Feld), Notes (ausgelassen), Mismatch (Text, wenn Intune danach anders aussieht).
+function Restore-HUWuProfile {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$TenantKey, [Parameter(Mandatory)]$Settings, [Parameter(Mandatory)][string]$Art, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$File,
+        [string[]]$Fields = @(), [hashtable]$Expect = $null, [string]$Root = '', [string]$BackupRoot = '', [hashtable]$Info = $null)
+    $e = Get-HUWuEpInfo $Art; Assert-HUWuId $Id
+    if (-not $script:HUWuRestoreFields.ContainsKey($Art)) { throw "$Art laesst sich hier nicht zurueckspielen" }
+    $bak = Read-HUWuBeforeFile -TenantKey $TenantKey -Art $Art -Id $Id -File $File -Root $Root
+    $cur = Invoke-HUIntuneGraph -TenantKey $TenantKey -Settings $Settings -Endpoint "$($e.Ep)/$Id"
+    if (-not $cur -or -not $cur.PSObject.Properties['displayName']) { throw "'$Id' nicht lesbar - nichts geaendert" }
+    $plan = Get-HUWuRestorePlan $Art $bak $cur
+    $want = @($Fields | Where-Object { "$_" })
+    $rows = @($plan.Rows | Where-Object { -not $want.Count -or $want -contains $_.Field })
+    if ($Expect) {
+        foreach ($f in @($Expect.Keys)) {
+            $row = @($plan.Rows | Where-Object { $_.Field -eq "$f" })[0]
+            if (-not $row) { continue }   # steht inzwischen schon auf dem Wert der Sicherung
+            if (-not [string]::Equals("$($row.OldText)", "$($Expect[$f].Old)", [StringComparison]::Ordinal) -or -not [string]::Equals("$($row.NewText)", "$($Expect[$f].New)", [StringComparison]::Ordinal)) {
+                throw "Der Stand in Intune hat sich seit der Vorschau geaendert ($($row.Label): jetzt $($row.OldText)) - nichts geaendert, bitte neu laden"
+            }
+        }
+    }
+    if ($Info) { $Info['Applied'] = @(); $Info['Notes'] = @($plan.Notes); $Info['Mismatch'] = '' }
+    if (-not $rows.Count) { return '' }
+    $files = @()
+    $nameRow = @($rows | Where-Object { $_.Field -eq 'displayName' })[0]; $descRow = @($rows | Where-Object { $_.Field -eq 'description' })[0]
+    if ($nameRow -or $descRow) {
+        $ra = @{ TenantKey = $TenantKey; Settings = $Settings; Art = $Art; Id = $Id; NewName = $(if ($nameRow) { "$($nameRow.Value)" } else { "$($cur.displayName)" }); BackupRoot = $BackupRoot }
+        if ($descRow) { $ra['Description'] = "$($descRow.Value)" }
+        $files += @(Rename-HUWuProfile @ra)
+    }
+    $ch = @{}
+    foreach ($r in @($rows | Where-Object { $_.Field -notin 'displayName', 'description' })) { $ch[$r.Field] = $r.Value }
+    if ($ch.Count) { $files += @(Set-HUWuSettings -TenantKey $TenantKey -Settings $Settings -Art $Art -Id $Id -Changes $ch -BackupRoot $BackupRoot) }
+    if ($Info) { $Info['Applied'] = @($rows | ForEach-Object { "$($_.Label): $($_.OldText) -> $($_.NewText)" }) }
+    # zuruecklesen: steht jetzt, was in der Sicherung stand? (Intune kann kurz verzoegert sein - dann Hinweis, kein Fehler)
+    try {
+        $after = Invoke-HUIntuneGraph -TenantKey $TenantKey -Settings $Settings -Endpoint "$($e.Ep)/$Id"
+        $rest = @((Get-HUWuRestorePlan $Art $bak $after).Rows | Where-Object { @($rows | ForEach-Object { $_.Field }) -contains $_.Field })
+        if ($rest.Count -and $Info) { $Info['Mismatch'] = "Intune zeigt danach noch nicht den Wert der Sicherung bei: $(@($rest | ForEach-Object { "$($_.Label) ($($_.OldText))" }) -join ', ') - bitte neu laden und pruefen" }
+    } catch { if ($Info) { $Info['Mismatch'] = 'Stand danach nicht lesbar - bitte neu laden und pruefen' } }
+    return "$(@($files | Where-Object { $_ })[0])"
+}
+
 # Ring: Pause setzen/aufheben (What quality|feature, Action pause|resume|extend)
 function Set-HUWuRingPause {
     [CmdletBinding()]
@@ -1126,5 +1307,5 @@ function Get-HUWuPolicyGroups([object[]]$Inventories, [hashtable]$TenantNames = 
 
 Export-ModuleMember -Function Add-HUWuCrossHints, ConvertTo-HUWuDescription, Get-HUWuReportErrorText, Get-HUWuSummaryReportName, Get-HUWuDeviceStateSelect, ConvertFrom-HUWuReportJson, Get-HUWuReport, Read-HUWuReportZip, Get-HUWuTargetBuild, Set-HUWuProgress, ConvertTo-HUWuProgressRow, Get-HUWuProgressSorted, ConvertTo-HUWuTimeText, New-HUWuActiveHours, Get-HUWuVersionTokens, ConvertTo-HUWuName, Get-HUWuRenameArts, Rename-HUWuProfile, Get-HUWuExistingNames, Get-HUWuRange, Assert-HUWuId, Get-HUWuActiveHoursHint, ConvertTo-HUWuCleanValue, ConvertTo-HUWuExportBody, New-HUWuExportDoc, Read-HUWuExportFile, New-HUWuFromBody, New-HUWuRing, New-HUWuRingBody, New-HUWuDriverProfile, Get-HUWuEpInfo, Save-HUWuBefore, ConvertTo-HUWuTarget, Get-HUWuTargetKey, Set-HUWuAssignment, Set-HUWuSettings, Set-HUWuRingPause,
     Get-HUWuCatalogChoices, New-HUWuFeatureProfile, Remove-HUWuProfile, Get-HUWuAssignmentsFresh, ConvertTo-HUWuRollout, New-HUWuExpedite, Invoke-HUWuDriverAction, Get-HUWuPolicyGroups,
-    ConvertTo-HUWuJoinText, ConvertTo-HUWuDriverRow, Get-HUWuDriverMatrix, Get-HUWuBuildInfo, ConvertFrom-HUWuCatalog, Get-HUWuPatchState, Get-HUWuMissingCount, Get-HUWuGrace, Test-HUWuInGrace, Set-HUWuGrace, Get-HUWuLatestText, Get-HUWuInventory,
+    ConvertTo-HUWuJoinText, ConvertTo-HUWuDriverRow, Get-HUWuDriverMatrix, Get-HUWuBuildInfo, ConvertFrom-HUWuCatalog, Get-HUWuPatchState, Get-HUWuMissingCount, Get-HUWuRestoreFields, ConvertTo-HUWuRestoreValue, Get-HUWuRestorePlan, Get-HUWuBeforeFiles, Read-HUWuBeforeFile, Restore-HUWuProfile, Get-HUWuGrace, Test-HUWuInGrace, Set-HUWuGrace, Get-HUWuLatestText, Get-HUWuInventory,
     ConvertTo-HUWuPolicyRow, Get-HUWuMatrix, Get-HUWuSummary, Get-HUWuAssignText

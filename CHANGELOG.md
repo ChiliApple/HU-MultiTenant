@@ -1,5 +1,24 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.36 (Testversion)
+
+### 🪟 WIN-Updates
+- **Zurückspielen aus dem Stand vorher:** Unter "Ringe und Profile" gibt es unten den Knopf "Zurückspielen ...". Er erscheint nur, wenn es für den markierten Eintrag eine Sicherung gibt.
+  - Zuerst die Sicherung wählen: Zeitpunkt, Tenant und der Name damals, neueste zuerst.
+  - Die Vorschau zeigt je Feld den Wert jetzt und den Wert der Sicherung, jeweils mit Haken.
+  - Zurückgespielt werden Name, Beschreibung und die Einstellungen aus dem Detailbereich.
+  - Der Stand jetzt wird vorher gesichert. Ein Zurückspielen lässt sich also selbst wieder zurückspielen.
+  - Hat sich der Eintrag in Intune seit der Vorschau geändert, wird nichts geschrieben.
+  - Danach liest die App zurück und meldet, wenn Intune noch den alten Wert zeigt.
+
+### 🚧 Grenzen
+- **Nicht zurückgespielt:** Zuweisungen, die Staffelung eines Feature-Updates, Pausen und die Freigabeart einer Treiber-Richtlinie bleiben, wie sie sind.
+- **Je Lauf ein Tenant:** Eine Sicherung gehört zu einem Eintrag in einem Tenant.
+- **Gelöschte Einträge:** Ein gelöschter Ring oder ein gelöschtes Profil lässt sich so nicht wiederherstellen.
+
+### ✅ Qualität
+- 27 neue Tests.
+
 ## v2.6.35 (Testversion)
 
 ### 🪟 WIN-Updates
