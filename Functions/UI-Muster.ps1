@@ -494,7 +494,7 @@ function Show-HUMusterEditor($Package) {
                 try {
                     $need = @(0.0, 0.0); $i = 0
                     foreach ($g in @($c.gridSrc, $c.gridPkg)) { foreach ($col in @($g.Columns)) { if ($col.Visibility -eq 'Visible') { $need[$i] += $col.ActualWidth } }; $need[$i] += 48; $i++ }
-                    # 2.6.38: hat Udo den Trenner gezogen (jetzt oder frueher, gemerkt), bleibt seine Aufteilung
+                    # 2.6.38: hat der Anwender den Trenner gezogen (jetzt oder frueher, gemerkt), bleibt seine Aufteilung
                     if ($need[0] -gt 100 -and $need[1] -gt 100 -and -not $st.SplitFixed) {
                         # links stehen seit 2.6.38 auch die Knoepfe Hinzufuegen/Entfernen (rund 150 px) in der Spalte
                         $c.colSrc.Width = New-Object System.Windows.GridLength(($need[0] + 150), [System.Windows.GridUnitType]::Star)
