@@ -152,6 +152,17 @@ function Start-HUPermFetch([string[]]$Keys, [switch]$Force) {
     }
 }
 
+# 2.6.38: oberen Bereich (benoetigte Rechte der Extension) samt Trenner zeigen oder ausblenden. Ausgeblendet reicht die untere
+# Tabelle ueber alle drei Zeilen; die Zeilenhoehen (gemerkt ueber Restore-/Save-HUDialogState) bleiben unveraendert.
+function Set-HUPermNeededShown($C, [bool]$Shown) {
+    $vis = $(if ($Shown) { 'Visible' } else { 'Collapsed' })
+    $C.pnlPermNeeded.Visibility = $vis
+    $C.splPermMain.Visibility = $vis
+    $C.rowPermNeeded.MinHeight = $(if ($Shown) { 70.0 } else { 0.0 })
+    [System.Windows.Controls.Grid]::SetRow($C.pnlPermGranted, $(if ($Shown) { 2 } else { 0 }))
+    [System.Windows.Controls.Grid]::SetRowSpan($C.pnlPermGranted, $(if ($Shown) { 1 } else { 3 }))
+}
+
 # Fensterinhalt aus Cache aufbauen (Einzel-Tenant oder Vergleich)
 function Update-HUPermView {
     $ui = $script:PermUi
@@ -172,9 +183,9 @@ function Update-HUPermView {
                 $st = if (-not $entry) { '...' } elseif ($entry.Error) { '? (kein Token)' } elseif ($roles -contains $p) { "$([char]0x2714) erteilt" } else { "$([char]0x2716) fehlt" }
                 [pscustomobject]@{ Berechtigung = $p; Risiko = $i.Risk; Status = $st; Beschreibung = $i.Desc }
             })
-        $c.lblNeeded.Visibility = 'Visible'; $c.gridNeeded.Visibility = 'Visible'
+        Set-HUPermNeededShown $c $true
     } else {
-        $c.lblNeeded.Visibility = 'Collapsed'; $c.gridNeeded.Visibility = 'Collapsed'
+        Set-HUPermNeededShown $c $false
     }
 
     if ($ui.Compare) {

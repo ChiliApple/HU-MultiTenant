@@ -48,31 +48,33 @@
                        Text="Fehlt etwas: &#x201E;Fehlende Rechte erteilen &#x2026;&#x201C; (Admin-Anmeldung im Browser) - oder von Hand: Entra Admin Center &#x203A; App-Registrierung &#x203A; API-Berechtigungen &#x203A; Microsoft Graph &#x203A; Anwendungsberechtigungen hinzuf&#xFC;gen &#x203A; Administratorzustimmung erteilen &#x203A; hier &#x21BB; Neu lesen."/>
         </StackPanel>
 
-        <!-- 2.6.38: beide Tabellen teilen sich die Hoehe, Trenner dazwischen (gemerkt ueber Restore-/Save-HUDialogState) -->
+        <!-- 2.6.38: beide Tabellen teilen sich die Hoehe, Trenner dazwischen (gemerkt ueber Restore-/Save-HUDialogState).
+             Ohne gewaehlte Extension blendet Set-HUPermNeededShown den oberen Bereich samt Trenner aus, die untere Tabelle fuellt dann alles. -->
         <Grid x:Name="grdPermMain">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*" MinHeight="70"/>
+                <RowDefinition x:Name="rowPermNeeded" Height="*"/>
                 <RowDefinition Height="10"/>
                 <RowDefinition Height="3*" MinHeight="120"/>
             </Grid.RowDefinitions>
 
             <!-- Benoetigt von der gewaehlten Extension -->
-            <TextBlock x:Name="lblNeeded" Grid.Row="0" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
-            <DataGrid x:Name="gridNeeded" Grid.Row="1" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False"
-                      IsReadOnly="True" HeadersVisibility="Column">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="Berechtigung" Binding="{Binding Berechtigung}" Width="2*"/>
-                    <DataGridTextColumn Header="Risiko" Binding="{Binding Risiko}" Width="Auto" MinWidth="80"/>
-                    <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="Auto" MinWidth="110"/>
-                    <DataGridTextColumn Header="Beschreibung" Binding="{Binding Beschreibung}" Width="3*"/>
-                </DataGrid.Columns>
-            </DataGrid>
-            <GridSplitter x:Name="splPermMain" Grid.Row="2" Height="10" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent" Cursor="SizeNS"
+            <DockPanel x:Name="pnlPermNeeded" Grid.Row="0">
+                <TextBlock x:Name="lblNeeded" DockPanel.Dock="Top" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
+                <DataGrid x:Name="gridNeeded" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False"
+                          IsReadOnly="True" HeadersVisibility="Column">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Berechtigung" Binding="{Binding Berechtigung}" Width="2*"/>
+                        <DataGridTextColumn Header="Risiko" Binding="{Binding Risiko}" Width="Auto" MinWidth="80"/>
+                        <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="Auto" MinWidth="110"/>
+                        <DataGridTextColumn Header="Beschreibung" Binding="{Binding Beschreibung}" Width="3*"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+            <GridSplitter x:Name="splPermMain" Grid.Row="1" Height="10" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent" Cursor="SizeNS"
                           ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" ToolTip="Hoehe der beiden Tabellen anpassen (ziehen) - wird gemerkt"/>
 
-            <!-- Erteilt / Vergleich: Ueberschrift in derselben Zeile wie die Tabelle, damit der Trenner zwei Stern-Zeilen verschiebt -->
-            <DockPanel Grid.Row="3">
+            <!-- Erteilt / Vergleich -->
+            <DockPanel x:Name="pnlPermGranted" Grid.Row="2">
                 <TextBlock x:Name="lblGranted" DockPanel.Dock="Top" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
                 <DataGrid x:Name="gridGranted" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="True"
                           IsReadOnly="True" HeadersVisibility="Column"/>

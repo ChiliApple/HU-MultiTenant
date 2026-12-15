@@ -19,11 +19,12 @@ function Show-HUEntraRestorePreview($Plan, [string]$TenantName, [string]$Stamp, 
     <Window.Resources>
         <!--HU:THEME-->
     </Window.Resources>
-    <!-- 2.6.38: Tabelle und Hinweise darunter mit Trenner (gemerkt ueber Restore-/Save-HUDialogState) -->
+    <!-- 2.6.38: Tabelle (mit aufklappbarem vollen Wert) und Hinweise darunter mit Trenner (gemerkt ueber Restore-/Save-HUDialogState).
+         Der volle Wert gehoert zur Tabelle: so verdeckt er beim Aufklappen nie die Warnungen und Haken unten. -->
     <Grid Margin="16" x:Name="grdErMain">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="2*" MinHeight="120"/>
+            <RowDefinition Height="2*" MinHeight="200"/>
             <RowDefinition Height="8"/>
             <RowDefinition Height="*" MinHeight="80"/>
             <RowDefinition Height="Auto"/>
@@ -33,7 +34,16 @@ function Show-HUEntraRestorePreview($Plan, [string]$TenantName, [string]$Stamp, 
             <TextBlock x:Name="lblTitle" Foreground="#E0E0E0" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
             <TextBlock x:Name="lblSub" Style="{StaticResource HintText}" FontSize="11" Margin="0,4,0,8" TextWrapping="Wrap"/>
         </StackPanel>
-        <DataGrid x:Name="gridChanges" Grid.Row="1" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+        <DockPanel Grid.Row="1">
+        <Expander x:Name="expFull" DockPanel.Dock="Bottom" Header="Voller Wert der markierten Zeile" Foreground="#E0E0E0" Margin="0,6,0,0" IsExpanded="False"
+                  ToolTip="Zeigt den kompletten Wert, der geschrieben wird - auch das, was in der Tabelle gekuerzt ist">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="txtFullNow" Grid.Column="0" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="160" Margin="0,4,4,0" Background="#252526" Foreground="#E0E0E0" FontFamily="Consolas" FontSize="11"/>
+                <TextBox x:Name="txtFullThen" Grid.Column="1" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="160" Margin="4,4,0,0" Background="#252526" Foreground="#E0E0E0" FontFamily="Consolas" FontSize="11"/>
+            </Grid>
+        </Expander>
+        <DataGrid x:Name="gridChanges" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
                   ToolTip="Nur diese Felder werden geschrieben: links der Wert jetzt im Tenant, rechts der Wert aus dem Backup">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Feld" Binding="{Binding Feld}" Width="200"/>
@@ -43,21 +53,12 @@ function Show-HUEntraRestorePreview($Plan, [string]$TenantName, [string]$Stamp, 
                 <DataGridTextColumn Header="Voll" Binding="{Binding Status}" Width="70"/>
             </DataGrid.Columns>
         </DataGrid>
+        </DockPanel>
         <GridSplitter x:Name="splErMain" Grid.Row="2" Height="8" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent" Cursor="SizeNS"
                       ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" ToolTip="Hoehe von Tabelle und Hinweisen anpassen (ziehen) - wird gemerkt"/>
-        <DockPanel Grid.Row="3">
-            <Expander x:Name="expFull" DockPanel.Dock="Top" Header="Voller Wert der markierten Zeile" Foreground="#E0E0E0" Margin="0,2,0,0" IsExpanded="False"
-                      ToolTip="Zeigt den kompletten Wert, der geschrieben wird - auch das, was in der Tabelle gekuerzt ist">
-                <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <TextBox x:Name="txtFullNow" Grid.Column="0" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="160" Margin="0,4,4,0" Background="#252526" Foreground="#E0E0E0" FontFamily="Consolas" FontSize="11"/>
-                    <TextBox x:Name="txtFullThen" Grid.Column="1" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="160" Margin="4,4,0,0" Background="#252526" Foreground="#E0E0E0" FontFamily="Consolas" FontSize="11"/>
-                </Grid>
-            </Expander>
-            <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
-                <StackPanel x:Name="pnlInfo"/>
-            </ScrollViewer>
-        </DockPanel>
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" Margin="0,2,0,0">
+            <StackPanel x:Name="pnlInfo"/>
+        </ScrollViewer>
         <StackPanel x:Name="pnlType" Grid.Row="4" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">
             <TextBlock TextWrapping="Wrap" x:Name="lblType" Foreground="#FF8A65" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <TextBox x:Name="txtType" Width="220" Style="{StaticResource DarkTextBox}" FontSize="12" ToolTip="Zur Sicherheit den Namen des Ziel-Tenants eintippen"/>
@@ -218,7 +219,7 @@ function Show-HUEntraRestorePreview($Plan, [string]$TenantName, [string]$Stamp, 
     Restore-HUDialogState $w 'EntraRestorePreview'
     $w.Add_Closing({ Save-HUDialogState $w 'EntraRestorePreview' })
     [void]$w.ShowDialog()
-    $script:ErPreviewChoice =$(if ($state.Ok) { 'write' } elseif ($state.Skip) { 'skip' } else { 'cancel' })
+    $script:ErPreviewChoice = $(if ($state.Ok) { 'write' } elseif ($state.Skip) { 'skip' } else { 'cancel' })
     return [bool]$state.Ok
 }
 

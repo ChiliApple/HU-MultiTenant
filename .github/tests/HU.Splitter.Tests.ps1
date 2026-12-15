@@ -61,7 +61,7 @@ Describe 'Verschiebbare Bereiche merken' {
         $g2 = New-Object System.Windows.Controls.Grid; $g2.Name = 'grdNeu'
         foreach ($h in 1, 2) { $rd = New-Object System.Windows.Controls.RowDefinition; $rd.Height = [System.Windows.GridLength]::new($h, 'Star'); $g2.RowDefinitions.Add($rd) }
         $sp2 = New-Object System.Windows.Controls.GridSplitter; [void]$g2.Children.Add($sp2)
-        [void]$p.Children.Insert(0, $g2)
+        [void]$p.Children.Add($g2)   # nach dem unbenannten: die Suche nimmt das zuletzt eingefuegte zuerst, vor 2.6.38 ergab das grdNeu,#2
         $ids = @(Get-HUSplitterSnapshot $p | ForEach-Object { $_.G })
         $ids | Should -Contain 'grdNeu'
         $ids | Should -Contain '#1'
@@ -238,7 +238,7 @@ Describe 'Verschiebbare Bereiche: Einbindung und Waechter' {
         $miss = New-Object System.Collections.Generic.List[string]
         foreach ($d in $docs) {
             $x = New-Object System.Xml.XmlDocument
-            try { $x.LoadXml(($d[1] -replace '\$\([^)]*\)', 'X')) } catch { continue }   # Fenster mit Platzhaltern, die kein XML sind
+            try { $x.LoadXml(($d[1] -replace '\$\([^)]*\)', 'X')) } catch { $miss.Add("$($d[0]): nicht lesbar ($($_.Exception.Message))"); continue }
             foreach ($g in @($x.SelectNodes("//*[local-name()='Grid']"))) {
                 $kids = @($g.ChildNodes | Where-Object { $_.NodeType -eq 'Element' -and -not $_.LocalName.Contains('.') })
                 foreach ($kind in 'Row', 'Column') {
@@ -273,6 +273,20 @@ Describe 'Verschiebbare Bereiche: Einbindung und Waechter' {
             }
         }
         $miss | Should -BeNullOrEmpty -Because 'zwei Bereiche ohne Trenner lassen sich nicht verschieben (Regel: jede Bereichsgrenze bekommt einen Trenner)'
+    }
+    It 'ein- und ausblendbare Bereiche blenden ihren Trenner mit aus (Berechtigungen), aufklappbarer Wert liegt bei der Tabelle (Entra-Vorschau)' {
+        $pm = [IO.File]::ReadAllText((Join-Path $script:Root 'Functions\UI-Permissions.ps1'))
+        $pm | Should -Match 'function Set-HUPermNeededShown'
+        $pm | Should -Match '\$C\.splPermMain\.Visibility = \$vis'
+        $pm | Should -Not -Match "lblNeeded\.Visibility|gridNeeded\.Visibility" -Because 'nur Set-HUPermNeededShown blendet den Bereich samt Trenner aus'
+        $px = [xml][IO.File]::ReadAllText((Join-Path $script:Root 'XAML\PermissionsWindow.xaml'))
+        @($px.SelectNodes("//*[local-name()='Grid' and @*[local-name()='Name']='grdPermMain']/*[local-name()='Grid.RowDefinitions']/*") | ForEach-Object { $_.GetAttribute('Height') }) | Should -Not -Contain 'Auto'
+        # Entra-Vorschau: der volle Wert steht in der Zeile der Tabelle, die Hinweise (Warnungen, Haken) allein unter dem Trenner
+        $er = [IO.File]::ReadAllText((Join-Path $script:Root 'Functions\UI-EntraRestore.ps1'))
+        $er | Should -Match '(?s)<DockPanel Grid\.Row="1">\s*<Expander x:Name="expFull" DockPanel\.Dock="Bottom"'
+        $er | Should -Match '<ScrollViewer Grid\.Row="3"[^>]*>\s*<StackPanel x:Name="pnlInfo"/>'
+        # Paket-Editor: automatische Aufteilung nur, solange der Trenner nie gezogen wurde
+        [IO.File]::ReadAllText((Join-Path $script:Root 'Functions\UI-Muster.ps1')) | Should -Match "Set-HUStateValue 'MusterEditorSplitUser' \`$true"
     }
     It 'WIN-Updates: Tabelle und Detailbereich haben einen Trenner, keine Auto-Zeile' {
         # 2.6.38: vorher lag der Detailbereich (Ringe und Profile) in einer Auto-Zeile ohne Trenner und war nicht verschiebbar

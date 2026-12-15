@@ -7,7 +7,7 @@
   - Ohne markierten Eintrag nutzt die Tabelle wie bisher die ganze Höhe.
 
 ### 🎨 Oberfläche
-- **Weitere Bereiche verschiebbar:** Überall, wo zwei Listen oder Tabellen neben- oder übereinander liegen, gibt es jetzt einen Trenner zum Ziehen. Die Position wird gemerkt.
+- **Weitere Bereiche verschiebbar:** An diesen Stellen liegen zwei Listen oder Tabellen neben- oder übereinander, jetzt mit Trenner zum Ziehen. Die Position wird gemerkt.
   - Reiter Teams: zwischen Zielen und Meldungen.
   - Einstellungen, Tenants: Breite der Tenant-Liste.
   - Fenster Berechtigungen: zwischen den beiden Tabellen.

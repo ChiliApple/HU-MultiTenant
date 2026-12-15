@@ -496,7 +496,8 @@ function Show-HUMusterEditor($Package) {
                     foreach ($g in @($c.gridSrc, $c.gridPkg)) { foreach ($col in @($g.Columns)) { if ($col.Visibility -eq 'Visible') { $need[$i] += $col.ActualWidth } }; $need[$i] += 48; $i++ }
                     # 2.6.38: hat Udo den Trenner gezogen (jetzt oder frueher, gemerkt), bleibt seine Aufteilung
                     if ($need[0] -gt 100 -and $need[1] -gt 100 -and -not $st.SplitFixed) {
-                        $c.colSrc.Width = New-Object System.Windows.GridLength($need[0], [System.Windows.GridUnitType]::Star)
+                        # links stehen seit 2.6.38 auch die Knoepfe Hinzufuegen/Entfernen (rund 150 px) in der Spalte
+                        $c.colSrc.Width = New-Object System.Windows.GridLength(($need[0] + 150), [System.Windows.GridUnitType]::Star)
                         $c.colPkg.Width = New-Object System.Windows.GridLength($need[1], [System.Windows.GridUnitType]::Star)
                     }
                     $total = ($need[0] + $need[1] + 150 + 60) * (Get-HUUiScaleValue)
@@ -583,9 +584,10 @@ function Show-HUMusterEditor($Package) {
             if ($hit) { $c.cmbTenant.SelectedItem = $hit } elseif ($c.cmbTenant.Items.Count) { $c.cmbTenant.SelectedIndex = 0 }
             $c.txtTitle.Focus() | Out-Null
         })
-    # 2.6.38: Groesse, Position und Trenner merken; eine gemerkte oder gezogene Aufteilung ersetzt die Aufteilung nach Spaltenbreite
-    $st.SplitFixed = [bool](Get-HUStateValue 'Bereiche.Fenster.MusterEditor')
-    $c.splMuEdit.Add_DragCompleted({ $st.SplitFixed = $true })
+    # 2.6.38: Groesse, Position und Trenner merken. Die Aufteilung nach Spaltenbreite gilt, bis der Trenner einmal gezogen wurde
+    # (eigener Merker: der gemerkte Bereich allein entsteht bei jedem Schliessen und sagt nichts ueber ein Ziehen).
+    $st.SplitFixed = ((Get-HUStateValue 'MusterEditorSplitUser' $false) -eq $true)
+    $c.splMuEdit.Add_DragCompleted({ $st.SplitFixed = $true; Set-HUStateValue 'MusterEditorSplitUser' $true })
     Restore-HUDialogState $w 'MusterEditor'
     $w.Add_Closing({ Save-HUDialogState $w 'MusterEditor' })
     [void]$w.ShowDialog()
