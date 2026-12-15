@@ -1,5 +1,11 @@
 ﻿# HU-MultiTenant Changelog
 
+## v2.6.38 (Testversion)
+
+### 🪟 WIN-Updates
+- **Detailbereich verschiebbar:** In "Ringe und Profile" liegt zwischen Tabelle und Detailbereich jetzt ein Trenner. Die Höhe lässt sich ziehen und bleibt nach einem Neustart erhalten.
+  - Ohne markierten Eintrag nutzt die Tabelle wie bisher die ganze Höhe.
+
 ## v2.6.37 (Testversion)
 
 ### 🪟 WIN-Updates

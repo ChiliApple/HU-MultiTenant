@@ -1056,19 +1056,24 @@
                                     <Button x:Name="btnDrvSuspend" Content="&#x23F8; Aussetzen" Style="{StaticResource ToolButton}" FontSize="11" Padding="8,2" Margin="0,0,4,4" ToolTip="Freigegebene Treiber anhalten (spaeter wieder freigeben moeglich)"/>
                                     <Button x:Name="btnDrvDecline" Content="&#x2716; Ablehnen" Style="{StaticResource ToolButton}" FontSize="11" Padding="8,2" Margin="0,0,4,4" ToolTip="Nur fuer Treiber im Status pruefen - freigegebene lassen sich laut Microsoft nur aussetzen"/>
                                 </WrapPanel>
+                                <!-- 2.6.38: Tabelle und Detailbereich mit Trenner (Hoehe wird gemerkt); ohne Detailbereich fuellt die Tabelle alles (Set-HUWuDetailShown) -->
                                 <Grid x:Name="grdWuMain">
                                     <Grid.RowDefinitions>
-                                        <RowDefinition Height="*" MinHeight="120"/>
-                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition x:Name="rowWuTable" Height="3*" MinHeight="120"/>
+                                        <RowDefinition Height="8"/>
+                                        <RowDefinition x:Name="rowWuDetail" Height="2*"/>
                                     </Grid.RowDefinitions>
-                                    <DataGrid x:Name="gridWu" AutomationProperties.Name="WIN-Updates: Tabelle" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="True" IsReadOnly="True" HeadersVisibility="Column"
+                                    <DataGrid x:Name="gridWu" Grid.RowSpan="3" AutomationProperties.Name="WIN-Updates: Tabelle" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="True" IsReadOnly="True" HeadersVisibility="Column"
                                               SelectionMode="Extended" CanUserSortColumns="True" AllowDrop="True"/>
-                                    <ScrollViewer x:Name="svWuOver" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <ScrollViewer x:Name="svWuOver" Grid.RowSpan="3" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                         <StackPanel x:Name="pnlWuOver" Margin="0,2,12,0" MaxWidth="1100" HorizontalAlignment="Left"/>
                                     </ScrollViewer>
+                                    <GridSplitter x:Name="splWuDetail" Grid.Row="1" Height="8" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="#4CAF50" Opacity="0.4"
+                                                  ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Cursor="SizeNS" Visibility="Collapsed"
+                                                  ToolTip="Hoehe von Tabelle und Detailbereich anpassen (ziehen) - wird gemerkt"/>
                                     <!-- Ringe und Profile: wie Wartung > In Intune - Zuweisungen und Einstellungen des markierten Eintrags -->
-                                    <Border Grid.Row="1" x:Name="pnlWuDetail" Visibility="Collapsed" Background="#252526" CornerRadius="4" Padding="10" Margin="0,8,0,0">
-                                        <!-- 074 B7: scrollt, damit Speichern/Pausieren/Entfernen auch bei kleinem Fenster erreichbar bleiben (Hoehe setzt UI-WinUpdates) -->
+                                    <Border Grid.Row="2" x:Name="pnlWuDetail" Visibility="Collapsed" Background="#252526" CornerRadius="4" Padding="10">
+                                        <!-- 074 B7: scrollt, damit Speichern/Pausieren/Entfernen auch bei kleinem Fenster erreichbar bleiben -->
                                         <ScrollViewer x:Name="svWuDetail" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                         <StackPanel>
                                             <TextBlock x:Name="txtWuDetTitle" Foreground="#E0E0E0" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>

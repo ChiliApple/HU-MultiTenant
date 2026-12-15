@@ -208,4 +208,23 @@ Describe 'Verschiebbare Bereiche: Einbindung und Waechter' {
         $outside = @([regex]::Matches($xs, '<GridSplitter[^>]*>') | Where-Object { $_.Index -lt $tabsStart -or $_.Index -gt $tabsEnd })
         foreach ($m in $outside) { $m.Value | Should -Match 'x:Name="splLeft"' }
     }
+    It 'WIN-Updates: Tabelle und Detailbereich haben einen Trenner, keine Zeile mit fester oder Auto-Hoehe' {
+        # 2.6.38: vorher lag der Detailbereich (Ringe und Profile) in einer Auto-Zeile ohne Trenner und war nicht verschiebbar
+        $xml = [xml][IO.File]::ReadAllText((Join-Path $script:Root 'XAML\MainWindow.xaml'))
+        $ns = New-Object System.Xml.XmlNamespaceManager $xml.NameTable
+        $ns.AddNamespace('p', 'http://schemas.microsoft.com/winfx/2006/xaml/presentation'); $ns.AddNamespace('x', 'http://schemas.microsoft.com/winfx/2006/xaml')
+        $g = $xml.SelectSingleNode("//p:Grid[@x:Name='grdWuMain']", $ns)
+        $g | Should -Not -BeNullOrEmpty
+        $rows = @($g.SelectNodes('p:Grid.RowDefinitions/p:RowDefinition', $ns) | ForEach-Object { $_.GetAttribute('Height') })
+        $rows | Should -Not -Contain 'Auto'
+        $sp = $g.SelectSingleNode("p:GridSplitter[@x:Name='splWuDetail']", $ns)
+        $sp | Should -Not -BeNullOrEmpty
+        $sp.GetAttribute('Grid.Row') | Should -Be '1'
+        $g.SelectSingleNode("p:Border[@x:Name='pnlWuDetail']", $ns).GetAttribute('Grid.Row') | Should -Be '2'
+        # Ausblenden ueber eine Stelle, die Hoehe erzwingt kein Code mehr
+        $src = [IO.File]::ReadAllText((Join-Path $script:Root 'Functions\UI-WinUpdates.ps1'))
+        $src | Should -Match 'function Set-HUWuDetailShown'
+        $src | Should -Not -Match "svWuDetail'\]\.MaxHeight"
+        [regex]::Matches($src, "pnlWuDetail'\]\.Visibility = ").Count | Should -Be 1 -Because 'nur Set-HUWuDetailShown blendet den Detailbereich samt Trenner ein und aus'
+    }
 }
