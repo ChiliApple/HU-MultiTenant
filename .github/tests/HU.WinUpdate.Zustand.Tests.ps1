@@ -264,7 +264,7 @@ Describe 'WIN-Updates Zustand: Oberflaeche' {
     }
     It 'Uebersicht als Kopf, Kacheln und Balken: Platz im Fenster, Tabelle in der Uebersicht ausgeblendet' {
         $script:Xaml | Should -Match '<WrapPanel DockPanel\.Dock="Top" x:Name="pnlWuHead"[^>]*Visibility="Collapsed"/>'
-        $script:Xaml | Should -Match '<ScrollViewer x:Name="svWuOver" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"'
+        $script:Xaml | Should -Match '<ScrollViewer x:Name="svWuOver"[^>]* Visibility="Collapsed"[^>]* VerticalScrollBarVisibility="Auto"'
         $script:Xaml | Should -Match '<StackPanel x:Name="pnlWuOver"'
         foreach ($fn in 'New-HUWuTenantHead', 'New-HUWuVersionBars', 'Update-HUWuHead') { $script:Ui | Should -Match "function $fn\(" }
         $script:Ui | Should -Match "\`$c\['gridWu'\]\.Visibility = \`$\(if \(\`$matrix\) \{ 'Collapsed' \} else \{ 'Visible' \}\)"

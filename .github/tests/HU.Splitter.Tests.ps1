@@ -55,6 +55,18 @@ Describe 'Verschiebbare Bereiche merken' {
         @(Get-HUSplitterGrids $p2)[0].RowDefinitions[2].Height.Value | Should -Be 320
         @(Get-HUSplitterGrids $p2)[0].RowDefinitions[2].Height.IsAbsolute | Should -BeTrue
     }
+    It 'ein benannter Trenner-Bereich verschiebt die Nummern der unbenannten nicht (2.6.38)' -Skip:([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+        $p = New-SplitPanel
+        $p.Children[0].Name = ''   # unbenanntes Grid
+        $g2 = New-Object System.Windows.Controls.Grid; $g2.Name = 'grdNeu'
+        foreach ($h in 1, 2) { $rd = New-Object System.Windows.Controls.RowDefinition; $rd.Height = [System.Windows.GridLength]::new($h, 'Star'); $g2.RowDefinitions.Add($rd) }
+        $sp2 = New-Object System.Windows.Controls.GridSplitter; [void]$g2.Children.Add($sp2)
+        [void]$p.Children.Add($g2)   # nach dem unbenannten: die Suche nimmt das zuletzt eingefuegte zuerst, vor 2.6.38 ergab das grdNeu,#2
+        $ids = @(Get-HUSplitterSnapshot $p | ForEach-Object { $_.G })
+        $ids | Should -Contain 'grdNeu'
+        $ids | Should -Contain '#1'
+        $ids | Should -Not -Contain '#2'
+    }
     It 'Stern-Zeilen behalten ihr Verhaeltnis' {
         if (-not $script:Sta) { Set-ItResult -Skipped -Because 'WPF braucht STA'; return }
         $p = New-SplitPanel
@@ -207,5 +219,92 @@ Describe 'Verschiebbare Bereiche: Einbindung und Waechter' {
         $tabsEnd = $xs.LastIndexOf('</TabControl>')
         $outside = @([regex]::Matches($xs, '<GridSplitter[^>]*>') | Where-Object { $_.Index -lt $tabsStart -or $_.Index -gt $tabsEnd })
         foreach ($m in $outside) { $m.Value | Should -Match 'x:Name="splLeft"' }
+    }
+    It 'WAECHTER Inventar: wo sich zwei Listen, Tabellen oder Scrollbereiche eine Richtung teilen, liegt ein Trenner dazwischen' {
+        # 2.6.38: prueft das FEHLEN (alle Grids), nicht nur vorhandene Trenner. Zaehlt die Zeilen bzw. Spalten, in denen ein
+        # Inhaltsbereich beginnt (Kind des Grids, das selbst eine Liste ist oder eine enthaelt), gleich welche Art (Stern, Auto, Pixel).
+        # Ab zwei solchen Bereichen muss ein GridSplitter (oder ein Thumb als Ziehgriff) in derselben Richtung im Grid liegen.
+        $nsX = 'http://schemas.microsoft.com/winfx/2006/xaml'
+        $content = @('DataGrid', 'ListBox', 'ListView', 'TreeView', 'RichTextBox', 'ScrollViewer')
+        $xp = ".//*[" + (($content | ForEach-Object { "local-name()='$_'" }) -join ' or ') + "]"
+        $docs = New-Object System.Collections.Generic.List[object]
+        foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'XAML') -Filter *.xaml -File) + @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'Modules') -Recurse -Filter *.xaml -File -ErrorAction SilentlyContinue)) {
+            $docs.Add(@($f.Name, [IO.File]::ReadAllText($f.FullName)))
+        }
+        foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'Functions'), (Join-Path $script:Root 'Modules') -Recurse -Filter *.ps1 -File -ErrorAction SilentlyContinue)) {
+            $src = [IO.File]::ReadAllText($f.FullName)
+            foreach ($m in [regex]::Matches($src, '(?s)<Window\b[^>]*xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation".*?</Window>')) { $docs.Add(@("$($f.Name) Zeile $($src.Substring(0, $m.Index).Split([char]10).Count)", $m.Value)) }
+        }
+        $miss = New-Object System.Collections.Generic.List[string]
+        foreach ($d in $docs) {
+            $x = New-Object System.Xml.XmlDocument
+            try { $x.LoadXml(($d[1] -replace '\$\([^)]*\)', 'X')) } catch { $miss.Add("$($d[0]): nicht lesbar ($($_.Exception.Message))"); continue }
+            foreach ($g in @($x.SelectNodes("//*[local-name()='Grid']"))) {
+                $kids = @($g.ChildNodes | Where-Object { $_.NodeType -eq 'Element' -and -not $_.LocalName.Contains('.') })
+                foreach ($kind in 'Row', 'Column') {
+                    $defs = @($g.SelectNodes("./*[local-name()='Grid.$($kind)Definitions']/*"))
+                    if ($defs.Count -lt 2) { continue }
+                    $slots = @{}
+                    foreach ($k in $kids) {
+                        if ($k.LocalName -eq 'GridSplitter' -or $k.LocalName -eq 'Thumb') { continue }
+                        if (-not ($content -contains $k.LocalName -or @($k.SelectNodes($xp)).Count)) { continue }
+                        $span = 0; [void][int]::TryParse($k.GetAttribute("Grid.$($kind)Span"), [ref]$span)
+                        if ($span -ge $defs.Count) { continue }   # ueber die ganze Richtung (z. B. Tabelle ohne Detailbereich)
+                        $i = 0; [void][int]::TryParse($k.GetAttribute("Grid.$kind"), [ref]$i)
+                        $slots[$i] = $true
+                    }
+                    if ($slots.Count -lt 2) { continue }
+                    $ok = @($kids | Where-Object { $_.LocalName -eq 'Thumb' -or $_.LocalName -eq 'GridSplitter' } | Where-Object {
+                            $s = $_
+                            if ($s.LocalName -eq 'Thumb') { return ($s.GetAttribute('Cursor') -eq $(if ($kind -eq 'Row') { 'SizeNS' } else { 'SizeWE' })) }
+                            $rd = $s.GetAttribute('ResizeDirection')
+                            if ($rd -ne 'Rows' -and $rd -ne 'Columns') {
+                                # Auto wie WPF: HorizontalAlignment (Standard Right) nicht Stretch = Spalten, sonst VerticalAlignment nicht Stretch = Zeilen
+                                $ha = $s.GetAttribute('HorizontalAlignment'); if (-not $ha) { $ha = 'Right' }
+                                $va = $s.GetAttribute('VerticalAlignment'); if (-not $va) { $va = 'Stretch' }
+                                $rd = $(if ($ha -ne 'Stretch') { 'Columns' } elseif ($va -ne 'Stretch') { 'Rows' } elseif ($s.GetAttribute('Width')) { 'Columns' } else { 'Rows' })
+                            }
+                            return (($rd -eq 'Rows') -eq ($kind -eq 'Row'))
+                        }).Count
+                    if ($ok) { continue }
+                    $nm = @($g.SelectNodes(".//*[@*[local-name()='Name']]") | Select-Object -First 2 | ForEach-Object { $_.GetAttribute('Name', $nsX) }) -join ', '
+                    $miss.Add("$($d[0]): $kind-Raster bei $nm")
+                }
+            }
+        }
+        $miss | Should -BeNullOrEmpty -Because 'zwei Bereiche ohne Trenner lassen sich nicht verschieben (Regel: jede Bereichsgrenze bekommt einen Trenner)'
+    }
+    It 'ein- und ausblendbare Bereiche blenden ihren Trenner mit aus (Berechtigungen), aufklappbarer Wert liegt bei der Tabelle (Entra-Vorschau)' {
+        $pm = [IO.File]::ReadAllText((Join-Path $script:Root 'Functions\UI-Permissions.ps1'))
+        $pm | Should -Match 'function Set-HUPermNeededShown'
+        $pm | Should -Match '\$C\.splPermMain\.Visibility = \$vis'
+        $pm | Should -Not -Match "lblNeeded\.Visibility|gridNeeded\.Visibility" -Because 'nur Set-HUPermNeededShown blendet den Bereich samt Trenner aus'
+        $px = [xml][IO.File]::ReadAllText((Join-Path $script:Root 'XAML\PermissionsWindow.xaml'))
+        @($px.SelectNodes("//*[local-name()='Grid' and @*[local-name()='Name']='grdPermMain']/*[local-name()='Grid.RowDefinitions']/*") | ForEach-Object { $_.GetAttribute('Height') }) | Should -Not -Contain 'Auto'
+        # Entra-Vorschau: der volle Wert steht in der Zeile der Tabelle, die Hinweise (Warnungen, Haken) allein unter dem Trenner
+        $er = [IO.File]::ReadAllText((Join-Path $script:Root 'Functions\UI-EntraRestore.ps1'))
+        $er | Should -Match '(?s)<DockPanel Grid\.Row="1">\s*<Expander x:Name="expFull" DockPanel\.Dock="Bottom"'
+        $er | Should -Match '<ScrollViewer Grid\.Row="3"[^>]*>\s*<StackPanel x:Name="pnlInfo"/>'
+        # Paket-Editor: automatische Aufteilung nur, solange der Trenner nie gezogen wurde
+        [IO.File]::ReadAllText((Join-Path $script:Root 'Functions\UI-Muster.ps1')) | Should -Match "Set-HUStateValue 'MusterEditorSplitUser' \`$true"
+    }
+    It 'WIN-Updates: Tabelle und Detailbereich haben einen Trenner, keine Auto-Zeile' {
+        # 2.6.38: vorher lag der Detailbereich (Ringe und Profile) in einer Auto-Zeile ohne Trenner und war nicht verschiebbar
+        $xml = [xml][IO.File]::ReadAllText((Join-Path $script:Root 'XAML\MainWindow.xaml'))
+        $ns = New-Object System.Xml.XmlNamespaceManager $xml.NameTable
+        $ns.AddNamespace('p', 'http://schemas.microsoft.com/winfx/2006/xaml/presentation'); $ns.AddNamespace('x', 'http://schemas.microsoft.com/winfx/2006/xaml')
+        $g = $xml.SelectSingleNode("//p:Grid[@x:Name='grdWuMain']", $ns)
+        $g | Should -Not -BeNullOrEmpty
+        $rows = @($g.SelectNodes('p:Grid.RowDefinitions/p:RowDefinition', $ns) | ForEach-Object { $_.GetAttribute('Height') })
+        $rows | Should -Not -Contain 'Auto'
+        $sp = $g.SelectSingleNode("p:GridSplitter[@x:Name='splWuDetail']", $ns)
+        $sp | Should -Not -BeNullOrEmpty
+        $sp.GetAttribute('Grid.Row') | Should -Be '1'
+        $g.SelectSingleNode("p:Border[@x:Name='pnlWuDetail']", $ns).GetAttribute('Grid.Row') | Should -Be '2'
+        # Ausblenden ueber eine Stelle, die Hoehe erzwingt kein Code mehr
+        $src = [IO.File]::ReadAllText((Join-Path $script:Root 'Functions\UI-WinUpdates.ps1'))
+        $src | Should -Match 'function Set-HUWuDetailShown'
+        $src | Should -Not -Match "svWuDetail'\]\.MaxHeight"
+        [regex]::Matches($src, "pnlWuDetail'\]\.Visibility = ").Count | Should -Be 1 -Because 'nur Set-HUWuDetailShown blendet den Detailbereich samt Trenner ein und aus'
     }
 }

@@ -373,13 +373,21 @@ function Show-HUMusterEditor($Package) {
             </StackPanel>
             <TextBlock x:Name="lblState" Foreground="#858585" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"/>
         </DockPanel>
-        <Grid>
+        <!-- 2.6.38: Quelle und Paket mit Trenner (gemerkt ueber Restore-/Save-HUDialogState); die Knoepfe stehen rechts neben der Quelle -->
+        <Grid x:Name="grdMuEdit">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="colSrc" Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition x:Name="colPkg" Width="*"/>
+                <ColumnDefinition x:Name="colSrc" Width="*" MinWidth="300"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition x:Name="colPkg" Width="*" MinWidth="300"/>
             </Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Background="#252526" CornerRadius="4" Padding="10">
+            <GridSplitter x:Name="splMuEdit" Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeWE"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ToolTip="Breite von Backup-Stand und Paket anpassen (ziehen) - wird gemerkt"/>
+            <DockPanel Grid.Column="0">
+            <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0">
+                <Button x:Name="btnAdd" Content="Hinzufuegen &#x2192;" Background="#1976D2" Style="{StaticResource DarkButton}" FontSize="11" Margin="0,0,0,8" ToolTip="Markierte Eintraege ins Paket"/>
+                <Button x:Name="btnRemove" Content="&#x2190; Entfernen" Style="{StaticResource ToolButton}" FontSize="11" Padding="8,3" ToolTip="Markierte Eintraege aus dem Paket nehmen"/>
+            </StackPanel>
+            <Border Background="#252526" CornerRadius="4" Padding="10">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="Aus einem Backup-Stand" Style="{StaticResource SectionTitle}" Margin="0,0,0,6"/>
                     <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
@@ -405,10 +413,7 @@ function Show-HUMusterEditor($Package) {
                     </DataGrid>
                 </DockPanel>
             </Border>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0">
-                <Button x:Name="btnAdd" Content="Hinzufuegen &#x2192;" Background="#1976D2" Style="{StaticResource DarkButton}" FontSize="11" Margin="0,0,0,8" ToolTip="Markierte Eintraege ins Paket"/>
-                <Button x:Name="btnRemove" Content="&#x2190; Entfernen" Style="{StaticResource ToolButton}" FontSize="11" Padding="8,3" ToolTip="Markierte Eintraege aus dem Paket nehmen"/>
-            </StackPanel>
+            </DockPanel>
             <Border Grid.Column="2" Background="#252526" CornerRadius="4" Padding="10">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" x:Name="lblPkg" Text="Im Paket" Style="{StaticResource SectionTitle}" Margin="0,0,0,6"/>
@@ -489,8 +494,10 @@ function Show-HUMusterEditor($Package) {
                 try {
                     $need = @(0.0, 0.0); $i = 0
                     foreach ($g in @($c.gridSrc, $c.gridPkg)) { foreach ($col in @($g.Columns)) { if ($col.Visibility -eq 'Visible') { $need[$i] += $col.ActualWidth } }; $need[$i] += 48; $i++ }
-                    if ($need[0] -gt 100 -and $need[1] -gt 100) {
-                        $c.colSrc.Width = New-Object System.Windows.GridLength($need[0], [System.Windows.GridUnitType]::Star)
+                    # 2.6.38: hat der Anwender den Trenner gezogen (jetzt oder frueher, gemerkt), bleibt seine Aufteilung
+                    if ($need[0] -gt 100 -and $need[1] -gt 100 -and -not $st.SplitFixed) {
+                        # links stehen seit 2.6.38 auch die Knoepfe Hinzufuegen/Entfernen (rund 150 px) in der Spalte
+                        $c.colSrc.Width = New-Object System.Windows.GridLength(($need[0] + 150), [System.Windows.GridUnitType]::Star)
                         $c.colPkg.Width = New-Object System.Windows.GridLength($need[1], [System.Windows.GridUnitType]::Star)
                     }
                     $total = ($need[0] + $need[1] + 150 + 60) * (Get-HUUiScaleValue)
@@ -577,6 +584,12 @@ function Show-HUMusterEditor($Package) {
             if ($hit) { $c.cmbTenant.SelectedItem = $hit } elseif ($c.cmbTenant.Items.Count) { $c.cmbTenant.SelectedIndex = 0 }
             $c.txtTitle.Focus() | Out-Null
         })
+    # 2.6.38: Groesse, Position und Trenner merken. Die Aufteilung nach Spaltenbreite gilt, bis der Trenner einmal gezogen wurde
+    # (eigener Merker: der gemerkte Bereich allein entsteht bei jedem Schliessen und sagt nichts ueber ein Ziehen).
+    $st.SplitFixed = ((Get-HUStateValue 'MusterEditorSplitUser' $false) -eq $true)
+    $c.splMuEdit.Add_DragCompleted({ $st.SplitFixed = $true; Set-HUStateValue 'MusterEditorSplitUser' $true })
+    Restore-HUDialogState $w 'MusterEditor'
+    $w.Add_Closing({ Save-HUDialogState $w 'MusterEditor' })
     [void]$w.ShowDialog()
     return $st.Result
 }

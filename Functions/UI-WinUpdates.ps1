@@ -494,8 +494,6 @@ function Register-HUWinUpdateHandlers {
     $c = $script:Controls
     $c['btnRemModeWu'].Add_Click({ Save-HURemForm; Save-HURemLib; Set-HURemMode 'wu' })
     $c['btnWuLoad'].Add_Click({ Start-HUWuLoad -Force; Update-HUWuView })
-    # 074 B7: Detailbereich hoechstens so hoch, dass die Tabelle ihre 120 px behaelt - der Rest scrollt
-    $c['grdWuMain'].Add_SizeChanged({ param($s, $e) $script:Controls['svWuDetail'].MaxHeight = [Math]::Max(80, $e.NewSize.Height - 120 - 36) })
     $c['btnWuExport'].Add_Click({ Export-HUWuTable })
     $c['lstWuView'].Add_SelectionChanged({
             $it = $script:Controls['lstWuView'].SelectedItem
@@ -632,13 +630,25 @@ function Register-HUWinUpdateHandlers {
 # Schritt 2: Zuweisen und Einstellungen (Ablauf wie Wartung > In Intune), Neu, Treiber
 # ============================================================================
 
+# 2.6.38: Detailbereich mit Trenner zeigen oder ausblenden. Ausgeblendet reicht die Tabelle ueber alle drei Zeilen,
+# die Zeilenhoehen (gemerkt vom Kern, Register-HUSplitterState) bleiben dabei unveraendert.
+function Set-HUWuDetailShown([bool]$Shown) {
+    $c = $script:Controls
+    $span = $(if ($Shown) { 1 } else { 3 })
+    foreach ($n in 'gridWu', 'svWuOver') { if ($c[$n]) { [System.Windows.Controls.Grid]::SetRowSpan($c[$n], $span) } }
+    $vis = $(if ($Shown) { 'Visible' } else { 'Collapsed' })
+    $c['pnlWuDetail'].Visibility = $vis
+    if ($c['splWuDetail']) { $c['splWuDetail'].Visibility = $vis }
+    if ($c['rowWuDetail']) { $c['rowWuDetail'].MinHeight = $(if ($Shown) { 90.0 } else { 0.0 }) }
+}
+
 # Bereich unten: Zuweisungen (ueber Tenants nach Ziel zusammengefasst) und Einstellungen je Art
 function Show-HUWuDetail {
     $c = $script:Controls
     $g = $null
     if ($script:WuView -eq 'policies' -and $script:WuSelKey -and $script:WuGroups.ContainsKey($script:WuSelKey)) { $g = $script:WuGroups[$script:WuSelKey] }
-    if (-not $g) { $c['pnlWuDetail'].Visibility = 'Collapsed'; return }
-    $c['pnlWuDetail'].Visibility = 'Visible'
+    if (-not $g) { Set-HUWuDetailShown $false; return }
+    Set-HUWuDetailShown $true
     $names = Get-HUWuTenantNames
     $c['txtWuDetTitle'].Text = "$($g.Art): $($g.Name)"
     $c['txtWuDetInfo'].Text = "in $(@($g.Items).Count) Tenant(s): $($g.Tenants). Aenderungen gelten fuer alle genannten Tenants."

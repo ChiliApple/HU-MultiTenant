@@ -407,7 +407,10 @@ function Show-HUTenantSetupDialog {
         $u = $script:TSU
         if ($u.Phase -eq 'Work') { Show-HUMessage 'Bitte warten, bis der Lauf fertig ist (bei einem Fehler wird Angelegtes wieder entfernt).' -Icon Warning -Owner $u.Window; $e.Cancel = $true; return }
         if ($u.Phase -eq 'Login') { Stop-HUTsu }
+        Save-HUDialogState $u.Window 'TenantSetupWindow'
     })
+    # 2.6.38: Groesse, Position und Trenner zwischen Rechte-Liste und Fortschritt merken
+    Restore-HUDialogState $w 'TenantSetupWindow'
     $timer = [System.Windows.Threading.DispatcherTimer]::new()
     $timer.Interval = [TimeSpan]::FromMilliseconds(300)
     $timer.Add_Tick({ try { Invoke-HUTsuTick } catch { Add-HUTsuLog "Fehler: $($_.Exception.Message)" 'Error'; Stop-HUTsu } })
