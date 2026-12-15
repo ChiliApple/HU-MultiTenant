@@ -426,6 +426,9 @@ function Show-HUPermissions([string]$TenantKey = '') {
         })
     $c.btnClose.Add_Click({ $script:PermUi.Window.Close() })
     $w.Add_Loaded({ Update-HUPermView })
+    # 2.6.38: Groesse, Position und Trenner zwischen den Tabellen merken (ohne gemerkten Stand gilt die Groesse von oben)
+    Restore-HUDialogState $w 'PermissionsWindow'
+    $w.Add_Closing({ Save-HUDialogState $script:PermUi.Window 'PermissionsWindow' })
     $w.Add_Closed({ $script:PermUi = $null })
 
     $c.cmbTenant.SelectedIndex = $sel   # loest das Lesen aus

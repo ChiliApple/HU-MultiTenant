@@ -366,9 +366,10 @@ function ConvertFrom-HUGridLengthText([string]$T) {
 
 # Zustand aller Splitter-Grids eines Reiters/Fensters als Liste (je Grid: Kennung, Zeilen, Spalten)
 function Get-HUSplitterSnapshot($Root) {
+    # 2.6.38: nur unbenannte Grids zaehlen mit - ein neuer benannter Trenner verschiebt die Nummern der anderen nicht
     $i = 0
     return @(foreach ($g in @(Get-HUSplitterGrids $Root)) {
-            $i++
+            if (-not $g.Name) { $i++ }
             [pscustomobject]@{
                 G = $(if ($g.Name) { $g.Name } else { "#$i" })
                 # begrenzte Bereiche: gewuenschten Wert speichern, nicht den gekuerzten (Limit-HUSplitterGrid)
@@ -381,7 +382,7 @@ function Get-HUSplitterSnapshot($Root) {
 function Restore-HUSplitterSnapshot($Root, $Snapshot) {
     $grids = @(Get-HUSplitterGrids $Root); $i = 0
     foreach ($g in $grids) {
-        $i++
+        if (-not $g.Name) { $i++ }
         $id = $(if ($g.Name) { $g.Name } else { "#$i" })
         $s = @($Snapshot | Where-Object { $_.G -eq $id })[0]
         if (-not $s) { continue }

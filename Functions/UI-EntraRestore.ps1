@@ -15,16 +15,17 @@ $script:ErPreviewChoice = ''
 function Show-HUEntraRestorePreview($Plan, [string]$TenantName, [string]$Stamp, [int]$Remaining = 0) {
     $x = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="880" Height="640" MinWidth="640" MinHeight="420" WindowStartupLocation="CenterOwner" Background="#1E1E1E" ShowInTaskbar="False">
+        Width="880" Height="640" MinWidth="640" MinHeight="420" WindowStartupLocation="CenterOwner" Background="#1E1E1E" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip">
     <Window.Resources>
         <!--HU:THEME-->
     </Window.Resources>
-    <Grid Margin="16">
+    <!-- 2.6.38: Tabelle und Hinweise darunter mit Trenner (gemerkt ueber Restore-/Save-HUDialogState) -->
+    <Grid Margin="16" x:Name="grdErMain">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="2*" MinHeight="120"/>
+            <RowDefinition Height="8"/>
+            <RowDefinition Height="*" MinHeight="80"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
@@ -42,17 +43,21 @@ function Show-HUEntraRestorePreview($Plan, [string]$TenantName, [string]$Stamp, 
                 <DataGridTextColumn Header="Voll" Binding="{Binding Status}" Width="70"/>
             </DataGrid.Columns>
         </DataGrid>
-        <Expander x:Name="expFull" Grid.Row="2" Header="Voller Wert der markierten Zeile" Foreground="#E0E0E0" Margin="0,8,0,0" IsExpanded="False"
-                  ToolTip="Zeigt den kompletten Wert, der geschrieben wird - auch das, was in der Tabelle gekuerzt ist">
-            <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <TextBox x:Name="txtFullNow" Grid.Column="0" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="160" Margin="0,4,4,0" Background="#252526" Foreground="#E0E0E0" FontFamily="Consolas" FontSize="11"/>
-                <TextBox x:Name="txtFullThen" Grid.Column="1" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="160" Margin="4,4,0,0" Background="#252526" Foreground="#E0E0E0" FontFamily="Consolas" FontSize="11"/>
-            </Grid>
-        </Expander>
-        <ScrollViewer Grid.Row="3" MaxHeight="200" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
-            <StackPanel x:Name="pnlInfo"/>
-        </ScrollViewer>
+        <GridSplitter x:Name="splErMain" Grid.Row="2" Height="8" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent" Cursor="SizeNS"
+                      ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" ToolTip="Hoehe von Tabelle und Hinweisen anpassen (ziehen) - wird gemerkt"/>
+        <DockPanel Grid.Row="3">
+            <Expander x:Name="expFull" DockPanel.Dock="Top" Header="Voller Wert der markierten Zeile" Foreground="#E0E0E0" Margin="0,2,0,0" IsExpanded="False"
+                      ToolTip="Zeigt den kompletten Wert, der geschrieben wird - auch das, was in der Tabelle gekuerzt ist">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBox x:Name="txtFullNow" Grid.Column="0" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="160" Margin="0,4,4,0" Background="#252526" Foreground="#E0E0E0" FontFamily="Consolas" FontSize="11"/>
+                    <TextBox x:Name="txtFullThen" Grid.Column="1" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="160" Margin="4,4,0,0" Background="#252526" Foreground="#E0E0E0" FontFamily="Consolas" FontSize="11"/>
+                </Grid>
+            </Expander>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
+                <StackPanel x:Name="pnlInfo"/>
+            </ScrollViewer>
+        </DockPanel>
         <StackPanel x:Name="pnlType" Grid.Row="4" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">
             <TextBlock TextWrapping="Wrap" x:Name="lblType" Foreground="#FF8A65" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <TextBox x:Name="txtType" Width="220" Style="{StaticResource DarkTextBox}" FontSize="12" ToolTip="Zur Sicherheit den Namen des Ziel-Tenants eintippen"/>
@@ -209,8 +214,11 @@ function Show-HUEntraRestorePreview($Plan, [string]$TenantName, [string]$Stamp, 
                 if ($nw -gt $w.ActualWidth) { $w.Width = $nw; $w.Left = $wa.Left + [Math]::Max(0, ($wa.Width - $nw) / 2) }
             } catch { }
         })
+    # 2.6.38: Groesse, Position und Trenner merken (Breite waechst trotzdem mit den Spalten, siehe oben)
+    Restore-HUDialogState $w 'EntraRestorePreview'
+    $w.Add_Closing({ Save-HUDialogState $w 'EntraRestorePreview' })
     [void]$w.ShowDialog()
-    $script:ErPreviewChoice = $(if ($state.Ok) { 'write' } elseif ($state.Skip) { 'skip' } else { 'cancel' })
+    $script:ErPreviewChoice =$(if ($state.Ok) { 'write' } elseif ($state.Skip) { 'skip' } else { 'cancel' })
     return [bool]$state.Ok
 }
 

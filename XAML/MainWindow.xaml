@@ -1591,13 +1591,15 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="190" MinHeight="60"/>
                             </Grid.RowDefinitions>
-                        <Grid Grid.Row="0">
+                        <Grid Grid.Row="0" x:Name="grdTeamsMain">
                             <Grid.ColumnDefinitions>
-                                <!-- Ziele schmal (hoechstens so breit wie der Hinweistext), schrumpfen mit dem Fenster -->
-                                <ColumnDefinition Width="*" MinWidth="300" MaxWidth="560"/>
+                                <!-- Ziele schmal, schrumpfen mit dem Fenster; 2.6.38: Breite per Trenner (gemerkt) -->
+                                <ColumnDefinition Width="*" MinWidth="300" MaxWidth="900"/>
                                 <ColumnDefinition Width="8"/>
-                                <ColumnDefinition Width="2*"/>
+                                <ColumnDefinition Width="2*" MinWidth="360"/>
                             </Grid.ColumnDefinitions>
+                            <GridSplitter x:Name="splTeamsMain" Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeWE"
+                                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ToolTip="Breite von Zielen und Meldungen anpassen (ziehen) - wird gemerkt"/>
                             <!-- Ziele -->
                             <Border Grid.Column="0" Background="#252526" CornerRadius="4" Padding="10">
                                 <DockPanel>

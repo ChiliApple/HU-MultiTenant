@@ -37,14 +37,14 @@
             <TextBlock x:Name="txtState" Foreground="#858585" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0"/>
         </DockPanel>
 
-        <Grid>
+        <!-- 2.6.38: Rechte-Liste und Fortschritt mit Trenner (gemerkt ueber Restore-/Save-HUDialogState) -->
+        <Grid x:Name="grdSetupMain">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="2*"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
+                <RowDefinition Height="2*" MinHeight="150"/>
+                <RowDefinition Height="8"/>
+                <RowDefinition Height="*" MinHeight="60"/>
             </Grid.RowDefinitions>
 
             <!-- Schluessel / Anzeigename (nur Einrichten) -->
@@ -72,19 +72,23 @@
                 </StackPanel>
                 <TextBlock x:Name="lblPerms" Style="{StaticResource SectionTitle}" Text="Rechte (Microsoft Graph, Anwendungsberechtigungen)"/>
             </DockPanel>
-            <ListBox x:Name="lstPerms" Grid.Row="2" Style="{StaticResource DarkListBox}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
-
-            <DockPanel Grid.Row="3" Margin="0,6,0,0">
-                <TextBlock Text="Weiteres Recht:" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <Button x:Name="btnAddPerm" Content="+ Hinzuf&#xFC;gen" Style="{StaticResource ToolButton}" DockPanel.Dock="Right" Margin="6,0,0,0"/>
-                <TextBox x:Name="txtExtraPerm" Style="{StaticResource DarkTextBox}"
-                         ToolTip="Name einer Microsoft-Graph-Anwendungsberechtigung, z. B. Mail.Send (f&#xFC;r eigene Skripte)"/>
+            <!-- Rechte-Liste mit Eingabe und Hinweis darunter in einer Zeile, damit der Trenner zwei Stern-Zeilen verschiebt -->
+            <DockPanel Grid.Row="2">
+                <TextBlock x:Name="txtRiskHint" DockPanel.Dock="Bottom" Style="{StaticResource HintText}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,2"
+                           Text="Rot = weitreichendes Recht (schreibt Benutzer, Apps, Rollen, Mails oder Dateien). Wird nicht gesperrt, aber vor dem Erteilen eigens best&#xE4;tigt."/>
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                    <TextBlock Text="Weiteres Recht:" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Button x:Name="btnAddPerm" Content="+ Hinzuf&#xFC;gen" Style="{StaticResource ToolButton}" DockPanel.Dock="Right" Margin="6,0,0,0"/>
+                    <TextBox x:Name="txtExtraPerm" Style="{StaticResource DarkTextBox}"
+                             ToolTip="Name einer Microsoft-Graph-Anwendungsberechtigung, z. B. Mail.Send (f&#xFC;r eigene Skripte)"/>
+                </DockPanel>
+                <ListBox x:Name="lstPerms" Style="{StaticResource DarkListBox}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
             </DockPanel>
-            <TextBlock x:Name="txtRiskHint" Grid.Row="4" Style="{StaticResource HintText}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,8"
-                       Text="Rot = weitreichendes Recht (schreibt Benutzer, Apps, Rollen, Mails oder Dateien). Wird nicht gesperrt, aber vor dem Erteilen eigens best&#xE4;tigt."/>
+            <GridSplitter x:Name="splSetupMain" Grid.Row="3" Height="8" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent" Cursor="SizeNS"
+                          ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" ToolTip="Hoehe von Rechte-Liste und Fortschritt anpassen (ziehen) - wird gemerkt"/>
 
             <!-- Fortschritt -->
-            <ListBox x:Name="lstLog" Grid.Row="5" Style="{StaticResource DarkListBox}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+            <ListBox x:Name="lstLog" Grid.Row="4" Style="{StaticResource DarkListBox}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
         </Grid>
     </DockPanel>
 </Window>

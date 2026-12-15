@@ -6,6 +6,16 @@
 - **Detailbereich verschiebbar:** In "Ringe und Profile" liegt zwischen Tabelle und Detailbereich jetzt ein Trenner. Die Höhe lässt sich ziehen und bleibt nach einem Neustart erhalten.
   - Ohne markierten Eintrag nutzt die Tabelle wie bisher die ganze Höhe.
 
+### 🎨 Oberfläche
+- **Weitere Bereiche verschiebbar:** Überall, wo zwei Listen oder Tabellen neben- oder übereinander liegen, gibt es jetzt einen Trenner zum Ziehen. Die Position wird gemerkt.
+  - Reiter Teams: zwischen Zielen und Meldungen.
+  - Einstellungen, Tenants: Breite der Tenant-Liste.
+  - Fenster Berechtigungen: zwischen den beiden Tabellen.
+  - Tenant einrichten und Rechte erteilen: zwischen Rechte-Liste und Fortschritt.
+  - Entra-Einstellung zurückschreiben und Übertragen: zwischen Tabelle und Hinweisen.
+  - Muster, Paket bearbeiten: zwischen Backup-Stand und Paket.
+- **Fenstergröße gemerkt:** Berechtigungen, Tenant einrichten, Entra-Vorschau und Paket bearbeiten öffnen in der zuletzt benutzten Größe und Position.
+
 ## v2.6.37 (Testversion)
 
 ### 🪟 WIN-Updates

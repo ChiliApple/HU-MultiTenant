@@ -164,12 +164,15 @@
 
             <!-- ================= TENANTS ================= -->
             <TabItem Header="Tenants" x:Name="tabTenants" Style="{StaticResource DarkTabItem}">
-                <Grid Margin="0,10,0,0">
+                <Grid Margin="0,10,0,0" x:Name="grdSetTenants">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="300"/>
+                        <ColumnDefinition Width="300" MinWidth="200"/>
                         <ColumnDefinition Width="10"/>
-                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*" MinWidth="300"/>
                     </Grid.ColumnDefinitions>
+                    <!-- 2.6.38: Breite der Tenant-Liste per Trenner (gemerkt ueber Restore-/Save-HUDialogState) -->
+                    <GridSplitter x:Name="splSetTenants" Grid.Column="1" Width="10" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeWE"
+                                  ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ToolTip="Breite der Tenant-Liste anpassen (ziehen) - wird gemerkt"/>
 
                     <DockPanel Grid.Column="0">
                         <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">

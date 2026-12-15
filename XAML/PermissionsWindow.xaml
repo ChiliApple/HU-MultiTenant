@@ -48,18 +48,19 @@
                        Text="Fehlt etwas: &#x201E;Fehlende Rechte erteilen &#x2026;&#x201C; (Admin-Anmeldung im Browser) - oder von Hand: Entra Admin Center &#x203A; App-Registrierung &#x203A; API-Berechtigungen &#x203A; Microsoft Graph &#x203A; Anwendungsberechtigungen hinzuf&#xFC;gen &#x203A; Administratorzustimmung erteilen &#x203A; hier &#x21BB; Neu lesen."/>
         </StackPanel>
 
-        <Grid>
+        <!-- 2.6.38: beide Tabellen teilen sich die Hoehe, Trenner dazwischen (gemerkt ueber Restore-/Save-HUDialogState) -->
+        <Grid x:Name="grdPermMain">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
+                <RowDefinition Height="*" MinHeight="70"/>
+                <RowDefinition Height="10"/>
+                <RowDefinition Height="3*" MinHeight="120"/>
             </Grid.RowDefinitions>
 
             <!-- Benoetigt von der gewaehlten Extension -->
             <TextBlock x:Name="lblNeeded" Grid.Row="0" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
             <DataGrid x:Name="gridNeeded" Grid.Row="1" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="False"
-                      IsReadOnly="True" MaxHeight="170" Margin="0,0,0,10" HeadersVisibility="Column">
+                      IsReadOnly="True" HeadersVisibility="Column">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Berechtigung" Binding="{Binding Berechtigung}" Width="2*"/>
                     <DataGridTextColumn Header="Risiko" Binding="{Binding Risiko}" Width="Auto" MinWidth="80"/>
@@ -67,11 +68,15 @@
                     <DataGridTextColumn Header="Beschreibung" Binding="{Binding Beschreibung}" Width="3*"/>
                 </DataGrid.Columns>
             </DataGrid>
+            <GridSplitter x:Name="splPermMain" Grid.Row="2" Height="10" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent" Cursor="SizeNS"
+                          ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" ToolTip="Hoehe der beiden Tabellen anpassen (ziehen) - wird gemerkt"/>
 
-            <!-- Erteilt / Vergleich -->
-            <TextBlock x:Name="lblGranted" Grid.Row="2" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
-            <DataGrid x:Name="gridGranted" Grid.Row="3" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="True"
-                      IsReadOnly="True" HeadersVisibility="Column"/>
+            <!-- Erteilt / Vergleich: Ueberschrift in derselben Zeile wie die Tabelle, damit der Trenner zwei Stern-Zeilen verschiebt -->
+            <DockPanel Grid.Row="3">
+                <TextBlock x:Name="lblGranted" DockPanel.Dock="Top" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
+                <DataGrid x:Name="gridGranted" Style="{StaticResource DarkDataGrid}" AutoGenerateColumns="True"
+                          IsReadOnly="True" HeadersVisibility="Column"/>
+            </DockPanel>
         </Grid>
     </DockPanel>
 </Window>
