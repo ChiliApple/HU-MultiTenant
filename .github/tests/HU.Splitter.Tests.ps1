@@ -208,7 +208,7 @@ Describe 'Verschiebbare Bereiche: Einbindung und Waechter' {
         $outside = @([regex]::Matches($xs, '<GridSplitter[^>]*>') | Where-Object { $_.Index -lt $tabsStart -or $_.Index -gt $tabsEnd })
         foreach ($m in $outside) { $m.Value | Should -Match 'x:Name="splLeft"' }
     }
-    It 'WIN-Updates: Tabelle und Detailbereich haben einen Trenner, keine Zeile mit fester oder Auto-Hoehe' {
+    It 'WIN-Updates: Tabelle und Detailbereich haben einen Trenner, keine Auto-Zeile' {
         # 2.6.38: vorher lag der Detailbereich (Ringe und Profile) in einer Auto-Zeile ohne Trenner und war nicht verschiebbar
         $xml = [xml][IO.File]::ReadAllText((Join-Path $script:Root 'XAML\MainWindow.xaml'))
         $ns = New-Object System.Xml.XmlNamespaceManager $xml.NameTable
