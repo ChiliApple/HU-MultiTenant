@@ -429,6 +429,8 @@ $script:Window.Add_ContentRendered({
         # 2.6.39: erster Start dieses Benutzers nach einem Update: Fenster "Neu in dieser Version" (Programm und Module,
         # Functions\UI-Changelog.ps1). Nicht, solange die Sperre beim Start nicht entsperrt wurde.
         if (-not $script:LockActive) { try { Invoke-HUChangelogOnStart } catch { Write-HULogWarn "Neuigkeiten: $($_.Exception.Message)" } }
+        # Hauptfenster inzwischen geschlossen (z. B. "beenden" in der Sperre, waehrend das Fenster offen war): Rest des Starts auslassen
+        if (-not $script:Window.IsVisible) { return }
     }
     if ($script:SmokeTestFile) {
         # automatischer Test (CI): Fenster laeuft, Ergebnis schreiben, beenden

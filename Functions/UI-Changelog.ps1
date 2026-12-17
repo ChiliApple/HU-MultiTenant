@@ -42,16 +42,23 @@ function Invoke-HUChangelogOnStart {
     $seen = @{}
     if ($raw) { foreach ($p in $raw.PSObject.Properties) { $seen[$p.Name] = "$($p.Value)" } }
     $news = @()
+    $heading = 'Neu seit deinem letzten Start'
     if ($raw) { $news = @(Get-HUChangelogNews -Current $cur -Seen $seen) }
-    elseif (-not $script:FirstRun) { $news = @(Get-HUChangelogLatest $cur) }   # Benutzer von vor 2.6.39: einmal die aktuelle Version
-    # merken: aktuelle Versionen; Eintraege von Modulen, die gerade fehlen, bleiben stehen
+    elseif (-not $script:FirstRun) { $news = @(Get-HUChangelogLatest $cur); $heading = 'Neu in dieser Version' }   # Benutzer von vor 2.6.39: einmal die aktuelle Version
+    # merken: je Eintrag die hoechste gesehene Version (nie senken: Rueckschritt ueber "Andere Version", AddonsDev, zweite Installation
+    # desselben Benutzers); Eintraege von Modulen, die gerade fehlen, bleiben stehen; unlesbare Version (0.0.0) wird nicht gemerkt
     $o = [ordered]@{}
     foreach ($k in @($seen.Keys | Sort-Object)) { $o[$k] = $seen[$k] }
-    foreach ($c in $cur) { $o["$($c.Key)"] = "$($c.Version)" }
+    foreach ($c in $cur) {
+        $nv = ConvertTo-HUChangelogVersion "$($c.Version)"
+        if (-not $nv -or $nv -eq [version]'0.0.0') { continue }
+        $ov = $(if ($o.Contains("$($c.Key)")) { ConvertTo-HUChangelogVersion "$($o["$($c.Key)"])" } else { $null })
+        if (-not $ov -or $nv -gt $ov) { $o["$($c.Key)"] = "$($c.Version)" }
+    }
     try { Set-HUStateValue 'seenVersions' ([pscustomobject]$o); Save-HUUIState } catch { Write-HULogWarn "Neuigkeiten: Stand nicht gespeichert: $($_.Exception.Message)" }
     if ($news.Count) {
         Write-HULogInfo "Neu in dieser Version: $(@($news | ForEach-Object { "$($_.Title) $($_.Version)" }) -join ', ')"
-        Show-HUChangelogWindow -News $news -Heading 'Neu seit deinem letzten Start'
+        Show-HUChangelogWindow -News $news -Heading $heading
     }
 }
 

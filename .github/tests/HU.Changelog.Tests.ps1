@@ -124,7 +124,7 @@ Describe 'Ablauf beim Start (Invoke-HUChangelogOnStart)' {
         function Save-HUUIState { $script:TSaved++ }
         function Write-HULogInfo([string]$Text) { }
         function Write-HULogWarn([string]$Text) { }
-        function Show-HUChangelogWindow([object[]]$News, [string]$Heading) { $script:TShown += , @($News) }
+        function Show-HUChangelogWindow([object[]]$News, [string]$Heading) { $script:TShown += , @($News); $script:THead = $Heading }
         $script:TDir = Join-Path ([IO.Path]::GetTempPath()) ("hu-cl2-" + [guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path (Join-Path $script:TDir 'Mod') -Force)
         [IO.File]::WriteAllText((Join-Path $script:TDir 'CHANGELOG.md'), $script:Text, (New-Object Text.UTF8Encoding $true))
@@ -134,7 +134,7 @@ Describe 'Ablauf beim Start (Invoke-HUChangelogOnStart)' {
         $script:LoadedAddons = @([pscustomobject]@{ Id = 'Mod'; Title = 'Modul'; Header = ''; Version = [version]'0.2.0'; Dir = (Join-Path $script:TDir 'Mod') })
     }
     AfterAll { Remove-Item -LiteralPath $script:TDir -Recurse -Force -ErrorAction SilentlyContinue }
-    BeforeEach { $script:TState = @{}; $script:TSaved = 0; $script:TShown = @() }
+    BeforeEach { $script:TState = @{}; $script:TSaved = 0; $script:TShown = @(); $script:THead = ''; $script:Version = '1.0.4'; $script:LoadedAddons[0].Version = [version]'0.2.0' }
 
     It 'Benutzer von vor 2.6.39 (ohne seenVersions): einmal die aktuelle Version von Programm und Modul, Stand gespeichert' {
         $script:FirstRun = $false
@@ -167,6 +167,56 @@ Describe 'Ablauf beim Start (Invoke-HUChangelogOnStart)' {
         Invoke-HUChangelogOnStart
         $script:TShown.Count | Should -Be 0
     }
+    It 'Ueberschrift: nach Update "seit deinem letzten Start", ohne gemerkten Stand "in dieser Version"' {
+        $script:FirstRun = $false
+        $script:TState['seenVersions'] = [pscustomobject]@{ 'HU-MultiTenant' = '1.0.2'; 'addon:Mod' = '0.2.0' }
+        Invoke-HUChangelogOnStart
+        $script:THead | Should -Be 'Neu seit deinem letzten Start'
+        $script:TState = @{}
+        Invoke-HUChangelogOnStart
+        $script:THead | Should -Be 'Neu in dieser Version'
+    }
+    It 'Rueckschritt (aeltere Version, AddonsDev, zweite Installation) senkt den gemerkten Stand nicht' {
+        $script:FirstRun = $false
+        $script:Version = '1.0.3'; $script:LoadedAddons[0].Version = [version]'0.1.0'
+        $script:TState['seenVersions'] = [pscustomobject]@{ 'HU-MultiTenant' = '1.0.4'; 'addon:Mod' = '0.2.0' }
+        Invoke-HUChangelogOnStart
+        $script:TShown.Count | Should -Be 0
+        $script:TState['seenVersions'].'HU-MultiTenant' | Should -Be '1.0.4'
+        $script:TState['seenVersions'].'addon:Mod' | Should -Be '0.2.0'
+        # zurueck auf 1.0.4: schon gesehen, kein Fenster
+        $script:Version = '1.0.4'; $script:LoadedAddons[0].Version = [version]'0.2.0'
+        Invoke-HUChangelogOnStart
+        $script:TShown.Count | Should -Be 0
+    }
+    It 'unlesbare Version (0.0.0) wird nicht gemerkt' {
+        $script:FirstRun = $false
+        $script:Version = '0.0.0'
+        $script:TState['seenVersions'] = [pscustomobject]@{ 'HU-MultiTenant' = '1.0.2'; 'addon:Mod' = '0.2.0' }
+        Invoke-HUChangelogOnStart
+        $script:TState['seenVersions'].'HU-MultiTenant' | Should -Be '1.0.2'
+    }
+    It 'FirstRun mit gemerktem Stand (z. B. alle Tenants entfernt): Fenster kommt trotzdem' {
+        $script:FirstRun = $true
+        $script:TState['seenVersions'] = [pscustomobject]@{ 'HU-MultiTenant' = '1.0.3'; 'addon:Mod' = '0.2.0' }
+        Invoke-HUChangelogOnStart
+        $script:TShown.Count | Should -Be 1
+        @($script:TShown[0][0].Sections | ForEach-Object { "$($_.Version)" }) | Should -Be @('1.0.4')
+    }
+    It 'neu hinterlegtes Modul: wird gemerkt, kein Fenster' {
+        $script:FirstRun = $false
+        $script:TState['seenVersions'] = [pscustomobject]@{ 'HU-MultiTenant' = '1.0.4' }
+        Invoke-HUChangelogOnStart
+        $script:TShown.Count | Should -Be 0
+        $script:TState['seenVersions'].'addon:Mod' | Should -Be '0.2.0'
+    }
+    It 'Schluessel mit Doppelpunkt ueberstehen JSON hin und zurueck' {
+        $script:FirstRun = $true
+        Invoke-HUChangelogOnStart
+        $back = ($script:TState['seenVersions'] | ConvertTo-Json -Depth 5) | ConvertFrom-Json
+        $back.'addon:Mod' | Should -Be '0.2.0'
+        $back.'HU-MultiTenant' | Should -Be '1.0.4'
+    }
 }
 
 Describe 'Eingebaut' {
@@ -177,6 +227,7 @@ Describe 'Eingebaut' {
     It 'Main.ps1 laedt beide Dateien und ruft das Fenster beim Start nur ohne aktive Sperre auf' {
         $script:Main | Should -Match "'Core-Changelog', 'UI-Changelog'"
         $script:Main | Should -Match 'if \(-not \$script:LockActive\) \{ try \{ Invoke-HUChangelogOnStart \}'
+        $script:Main | Should -Match 'Invoke-HUChangelogOnStart \}[^\r\n]*\r?\n[^\r\n]*\r?\n\s*if \(-not \$script:Window\.IsVisible\) \{ return \}'
         $script:Main | Should -Match "Show-HUChangelog; \`$steps \+= 'Neuigkeiten'"
     }
     It 'Rechtsklick auf ? bietet "Neu in dieser Version"' {
