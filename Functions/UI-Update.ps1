@@ -755,6 +755,9 @@ function Register-HUUpdateHandlers {
         $mi = New-Object System.Windows.Controls.MenuItem; $mi.Header = $p[0]; $mi.Tag = $p[1]; $mi.ToolTip = $p[2]
         $mi.Add_Click({ param($s, $e) Show-HUManual -Page "$($s.Tag)" }); [void]$hm.Items.Add($mi)
     }
+    # 2.6.39: Neuigkeiten der installierten Version (Programm und Module, aus der CHANGELOG.md im Programm- bzw. Modulordner)
+    $mn = New-Object System.Windows.Controls.MenuItem; $mn.Header = 'Neu in dieser Version'; $mn.ToolTip = "Was sich in dieser Version von HU-MultiTenant und den Modulen ge$([char]0xE4)ndert hat"
+    $mn.Add_Click({ Show-HUChangelog }); [void]$hm.Items.Add($mn)
     $script:Controls['btnHelp'].ContextMenu = $hm
-    $script:Controls['btnHelp'].ToolTip = "Anleitung (F1)`nRechtsklick: Funktionen, Roadmap"
+    $script:Controls['btnHelp'].ToolTip = "Anleitung (F1)`nRechtsklick: Funktionen, Roadmap, Neu in dieser Version"
 }
