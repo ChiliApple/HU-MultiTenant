@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Fenster "Neu in dieser Version" (ab 2.6.39): zeigt die CHANGELOG-Abschnitte von HU-MultiTenant und den Modulen,
-    gezeichnet wie auf GitHub (Ueberschriften, fette Titel, Punkte mit Unterpunkten, Code), ohne Zusatzprogramm.
+    gezeichnet mit Ueberschriften, fetten Titeln, Punkten mit Unterpunkten und Code in den Farben der App, ohne Zusatzprogramm.
 .DESCRIPTION
     Gelesen wird nur die CHANGELOG.md im Programmordner und im Ordner jedes geladenen Moduls (mitgeliefert, Addons,
     AddonsDev). Kein Zugriff auf GitHub: Module aus privaten Repositories zeigen ihre Aenderungen genauso.

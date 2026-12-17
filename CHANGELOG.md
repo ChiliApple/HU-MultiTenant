@@ -8,7 +8,7 @@
   - Zusatzmodule aus privaten Repositories zeigen ihre Änderungen genauso. Der Text kommt aus der `CHANGELOG.md` im Ordner des Moduls, ein Zugriff auf GitHub ist dafür nicht nötig.
   - Gemerkt wird je Windows-Benutzer. Bei einer neuen Installation kommt das Fenster erst nach dem nächsten Update, ebenso bei einem neu hinterlegten Zusatzmodul.
 - **Jederzeit aufrufbar:** Rechtsklick auf "?" und "Neu in dieser Version" zeigt die Änderungen der installierten Versionen.
-- **Darstellung wie auf GitHub:** Überschriften, fette Titel, Punkte mit Unterpunkten und Code, im dunklen und im hellen Farbschema. Größe und Position des Fensters werden gemerkt.
+- **Gut lesbar:** Überschriften, fette Titel, Punkte mit Unterpunkten und Code, in den Farben der App im dunklen und im hellen Farbschema. Größe und Position des Fensters werden gemerkt.
 
 ### ⚠️ Nach dem Update
 - **Einmal der aktuelle Stand:** Beim ersten Start mit dieser Version zeigt das Fenster einmal die Änderungen der installierten Versionen von Programm und Modulen, danach kommt es nur noch nach Updates.
