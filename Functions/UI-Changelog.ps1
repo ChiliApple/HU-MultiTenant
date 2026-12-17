@@ -72,7 +72,7 @@ function Show-HUChangelogWindow([object[]]$News, [string]$Heading = 'Neu in dies
   <DockPanel>
     <Border DockPanel.Dock="Bottom" BorderBrush="#30363D" BorderThickness="0,1,0,0" Padding="16,10,16,14">
       <DockPanel>
-        <Button x:Name="btnClose" DockPanel.Dock="Right" Content="Schlie&#xDF;en" Width="110" Style="{StaticResource DarkButton}" IsCancel="True" IsDefault="True"
+        <Button x:Name="btnClose" DockPanel.Dock="Right" Content="Schlie&#xDF;en" Width="110" Background="#555555" Style="{StaticResource DarkButton}" IsCancel="True" IsDefault="True"
                 ToolTip="Fenster schlie&#xDF;en. Wieder &#xF6;ffnen: Rechtsklick auf ? und Neu in dieser Version"/>
         <TextBlock x:Name="hint" Foreground="#8B949E" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"
                    Text="Wieder &#xF6;ffnen: Rechtsklick auf ? und &quot;Neu in dieser Version&quot;."/>
