@@ -72,21 +72,21 @@ function Show-HUChangelogWindow([object[]]$News, [string]$Heading = 'Neu in dies
     $x = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Neu in dieser Version" Width="860" Height="660" MinWidth="520" MinHeight="360" WindowStartupLocation="CenterOwner"
-        ResizeMode="CanResizeWithGrip" Background="#0D1117" ShowInTaskbar="False">
+        ResizeMode="CanResizeWithGrip" Background="#1E1E1E" ShowInTaskbar="False">
   <Window.Resources>
     <!--HU:THEME-->
   </Window.Resources>
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" BorderBrush="#30363D" BorderThickness="0,1,0,0" Padding="16,10,16,14">
+    <Border DockPanel.Dock="Bottom" BorderBrush="#3E3E42" BorderThickness="0,1,0,0" Padding="16,10,16,14">
       <DockPanel>
         <Button x:Name="btnClose" DockPanel.Dock="Right" Content="Schlie&#xDF;en" Width="110" Background="#555555" Style="{StaticResource DarkButton}" IsCancel="True" IsDefault="True"
                 ToolTip="Fenster schlie&#xDF;en. Wieder &#xF6;ffnen: Rechtsklick auf ? und Neu in dieser Version"/>
-        <TextBlock x:Name="hint" Foreground="#8B949E" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"
+        <TextBlock x:Name="hint" Foreground="#AAAAAA" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"
                    Text="Wieder &#xF6;ffnen: Rechtsklick auf ? und &quot;Neu in dieser Version&quot;."/>
       </DockPanel>
     </Border>
     <FlowDocumentScrollViewer x:Name="doc" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" IsToolBarVisible="False"
-                              Background="#0D1117" ToolTip="&#xC4;nderungen von HU-MultiTenant und den Modulen"/>
+                              Background="#1E1E1E" ToolTip="&#xC4;nderungen von HU-MultiTenant und den Modulen"/>
   </DockPanel>
 </Window>
 '@
@@ -95,15 +95,11 @@ function Show-HUChangelogWindow([object[]]$News, [string]$Heading = 'Neu in dies
     $mt = [regex]::Match($theme, '(?s)<ResourceDictionary[^>]*>(.*)</ResourceDictionary>')
     $d = New-HUWindow -XamlText ($x.Replace('<!--HU:THEME-->', $mt.Groups[1].Value))
     $w = $d.Window; $c = $d.C
-    $light = [bool](Test-HULightTheme)
-    # Farben wie GitHub (dunkel bzw. hell)
-    $pal = $(if ($light) { @{ Bg = '#FFFFFF'; Fg = '#1F2328'; Muted = '#59636E'; Line = '#D1D9E0'; CodeBg = '#EFF1F3'; Accent = '#0969DA' } }
-        else { @{ Bg = '#0D1117'; Fg = '#E6EDF3'; Muted = '#8B949E'; Line = '#30363D'; CodeBg = '#262C36'; Accent = '#4493F8' } })
-    $bc = New-Object System.Windows.Media.BrushConverter
-    $br = { param($h) $bc.ConvertFromString($h) }
+    # Farben der App mit Rolle: im hellen Schema rechnet Get-HUBrush sie um (Themes\light.json), wie ueberall im Programm
+    $pal = @{ Bg = (Get-HUBrush '#1E1E1E' 'Bg'); Fg = (Get-HUBrush '#E0E0E0' 'Fg'); Muted = (Get-HUBrush '#AAAAAA' 'Fg'); Line = (Get-HUBrush '#3E3E42' 'Border'); CodeBg = (Get-HUBrush '#2D2D30' 'Bg'); Accent = (Get-HUBrush '#4FC3F7' 'Fg') }
     $fd = New-Object System.Windows.Documents.FlowDocument
     $fd.FontFamily = New-Object System.Windows.Media.FontFamily('Segoe UI, Segoe UI Emoji, Segoe UI Symbol')
-    $fd.FontSize = 14; $fd.Foreground = & $br $pal.Fg; $fd.Background = & $br $pal.Bg
+    $fd.FontSize = 14; $fd.Foreground = $pal.Fg; $fd.Background = $pal.Bg
     $fd.PagePadding = New-Object System.Windows.Thickness(28, 18, 28, 18); $fd.TextAlignment = 'Left'
     $inl = {
         param($Target, [object[]]$Parts)
@@ -111,17 +107,17 @@ function Show-HUChangelogWindow([object[]]$News, [string]$Heading = 'Neu in dies
             $r = New-Object System.Windows.Documents.Run("$($p.Text)")
             if ($p.Kind -eq 'Bold') { $r.FontWeight = 'SemiBold' }
             if ($p.Kind -eq 'Code') {
-                $r.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas'); $r.FontSize = 13; $r.Background = & $br $pal.CodeBg
+                $r.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas'); $r.FontSize = 13; $r.Background = $pal.CodeBg
             }
             [void]$Target.Inlines.Add($r)
         }
     }
     $sep = {
-        param([double]$Size, [string]$Text, [string]$Color, [double]$Top)
+        param([double]$Size, [string]$Text, $Color, [double]$Top)
         $p = New-Object System.Windows.Documents.Paragraph
         $p.FontSize = $Size; $p.FontWeight = 'SemiBold'; $p.Margin = New-Object System.Windows.Thickness(0, $Top, 0, 10)
-        $p.Padding = New-Object System.Windows.Thickness(0, 0, 0, 6); $p.BorderBrush = & $br $pal.Line; $p.BorderThickness = New-Object System.Windows.Thickness(0, 0, 0, 1)
-        $p.Foreground = & $br $Color
+        $p.Padding = New-Object System.Windows.Thickness(0, 0, 0, 6); $p.BorderBrush = $pal.Line; $p.BorderThickness = New-Object System.Windows.Thickness(0, 0, 0, 1)
+        $p.Foreground = $Color
         [void]$p.Inlines.Add((New-Object System.Windows.Documents.Run($Text)))
         return $p
     }
@@ -146,7 +142,7 @@ function Show-HUChangelogWindow([object[]]$News, [string]$Heading = 'Neu in dies
                     }
                     'Para' {
                         $p = New-Object System.Windows.Documents.Paragraph
-                        $p.Margin = New-Object System.Windows.Thickness(0, 4, 0, 8); $p.Foreground = & $br $pal.Muted
+                        $p.Margin = New-Object System.Windows.Thickness(0, 4, 0, 8); $p.Foreground = $pal.Muted
                         & $inl $p $b.Parts; [void]$fd.Blocks.Add($p)
                     }
                     'Bullet' {
@@ -172,7 +168,7 @@ function Show-HUChangelogWindow([object[]]$News, [string]$Heading = 'Neu in dies
         }
     }
     $c.doc.Document = $fd
-    try { $c.doc.Background = & $br $pal.Bg; $w.Background = & $br $pal.Bg } catch { }
+    try { $c.doc.Background = $pal.Bg; $w.Background = $pal.Bg } catch { }
     $c.btnClose.Add_Click({ $w.Close() })
     # Groesse und Position wie zuletzt (HU-MultiTenant-Standard fuer Fenster)
     Restore-HUDialogState $w 'ChangelogWindow'
