@@ -200,7 +200,7 @@ $modPath = Join-Path $script:AppRoot 'Core\HU.Excel.psm1'
 if (Test-Path -LiteralPath $modPath) { try { Import-Module $modPath -Force -DisableNameChecking -ErrorAction Stop } catch { Write-Warning "HU.Excel: $($_.Exception.Message)" } }
 
 $uiFiles = @('Core-Async', 'Core-Update', 'Core-Addons', 'UI-Theme', 'UI-Common', 'UI-State', 'UI-Tenants', 'UI-Snippets', 'UI-QSParams', 'UI-QSTable', 'UI-QSHistory', 'UI-QuickScript',
-             'UI-Extensions', 'UI-Permissions', 'UI-TenantSetup', 'UI-SecretSetup', 'UI-Shell', 'UI-Splash', 'UI-Settings', 'UI-Update', 'UI-Jobs', 'UI-GroupPicker', 'UI-Apps', 'UI-IntuneApps', 'UI-Maint', 'UI-IntuneRem', 'UI-Recipes', 'UI-WinUpdates', 'UI-RemSandbox', 'UI-RemParams', 'UI-Support', 'UI-Lock', 'UI-Analyse', 'UI-Muster', 'UI-MusterApply', 'UI-MusterExchange', 'UI-AppBackup', 'UI-EntraRestore', 'UI-Security', 'UI-AppUpdates', 'UI-Teams', 'UI-Remote', 'UI-Addons')
+             'UI-Extensions', 'UI-Permissions', 'UI-TenantSetup', 'UI-SecretSetup', 'UI-Shell', 'UI-Splash', 'UI-Settings', 'UI-Update', 'UI-Jobs', 'UI-GroupPicker', 'UI-Apps', 'UI-IntuneApps', 'UI-Maint', 'UI-IntuneRem', 'UI-Recipes', 'UI-WinUpdates', 'UI-RemSandbox', 'UI-RemParams', 'UI-Support', 'UI-Lock', 'UI-Analyse', 'UI-Muster', 'UI-MusterApply', 'UI-MusterExchange', 'UI-AppBackup', 'UI-EntraRestore', 'UI-Security', 'UI-AppUpdates', 'UI-Teams', 'UI-Remote', 'UI-Addons', 'Core-Changelog', 'UI-Changelog')
 # ohne Oberflaeche nur das Noetige (Einstellungen lesen/ergaenzen)
 if ($Headless) { $uiFiles = @('UI-Theme', 'UI-Common', 'UI-Settings') }
 foreach ($f in $uiFiles) {
@@ -426,6 +426,11 @@ $script:Window.Add_ContentRendered({
         try { Test-HUMaMarkerReminder } catch { }
         # 2.5.9: automatische App-Sicherung (taeglich/woechentlich, nur mit gespeichertem Kennwort)
         try { Register-HUAbMainStatus; Start-HUAppBackupScheduler } catch { }
+        # 2.6.39: erster Start dieses Benutzers nach einem Update: Fenster "Neu in dieser Version" (Programm und Module,
+        # Functions\UI-Changelog.ps1). Nicht, solange die Sperre beim Start nicht entsperrt wurde.
+        if (-not $script:LockActive) { try { Invoke-HUChangelogOnStart } catch { Write-HULogWarn "Neuigkeiten: $($_.Exception.Message)" } }
+        # Hauptfenster inzwischen geschlossen (z. B. "beenden" in der Sperre, waehrend das Fenster offen war): Rest des Starts auslassen
+        if (-not $script:Window.IsVisible) { return }
     }
     if ($script:SmokeTestFile) {
         # automatischer Test (CI): Fenster laeuft, Ergebnis schreiben, beenden
@@ -547,6 +552,7 @@ $script:Window.Add_ContentRendered({
                 if (-not (Test-Path -LiteralPath $zip)) { throw 'Support-ZIP fehlt' }
                 Remove-Item -LiteralPath $zip -Force
                 Show-HUSupport; $steps += 'Support'
+                Show-HUChangelog; $steps += 'Neuigkeiten'
                 Update-HUSecretDisplay; $steps += 'Secret-Anzeige'
                 Save-HUWindowState; $steps += 'Fensterzustand'
                 # Lauf auf zwei Tenants (ohne Secret -> je Tenant "Kein Token", Lauf muss sauber zu Ende gehen)
